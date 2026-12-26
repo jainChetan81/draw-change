@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { temp } from "./helpers.ts";
 
 test("pages: only guide files, only for known hosts", async () => {
-  const state = mkdtempSync(join(tmpdir(), "draw-change-pages-"));
+  const state = temp("draw-change-pages-");
   mkdirSync(join(state, "pages"));
   writeFileSync(join(state, "pages/0123456789ab.html"), "guide");
   writeFileSync(join(state, "pages/0123456789ab-0-light.svg"), "<svg/>");
