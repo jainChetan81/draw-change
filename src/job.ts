@@ -1,7 +1,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLONES, EFFORT, KEEP_DAYS, MODEL, PAGE_URL, PAGES, RUNS, STATE, THEME_FILES } from "./config.ts";
-import { check, type Checked, mermaidError } from "./check.ts";
+import { check, type Checked, mermaidError, split } from "./check.ts";
 import { ask, firstMessage, PROMPT, repairMessage, type Usage } from "./model.ts";
 import { drawArchify } from "./archify.ts";
 import { changedFiles, Diff, git, readPlan, resolveTarget, sizeOf, subjects, type Target, UserError } from "./git.ts";
@@ -14,6 +14,13 @@ export type State = { state: "running"; id: string; seconds: number } | { state:
 
 /** A failure is returned as it is for this long. After that, the same request tries again. */
 const RETRY_MS = 10 * 60_000;
+/** A job folder with no data is a start in progress for this long. After that, it is a start that broke off. */
+const START_MS = 30_000;
+/** Take a finished job folder away in one step, so that of two callers only one removes it. */
+function discard(dir: string): void {
+  const away = `${dir}.old.${process.pid}`;
+  try { renameSync(dir, away); rmSync(away, { recursive: true, force: true }); } catch { /* another caller took it */ }
+}
 /** The longest time of one job, in seconds. */
 const MAX_S = 1500;
 /** Bun reads .env and bunfig.toml from the folder that it starts in: a job starts in the folder of this program. */
@@ -54,6 +61,11 @@ export async function build(target: Target, plan: string | undefined, id = "test
   const drawn: Result["pictures"] = [];
   for (const [i, p] of guide.pictures.entries()) {
     const data = toData(p, i, problems);
+    // A removed line was in the file under its old name. Cite that name: the base commit has no other.
+    for (const a of data.arrows) {
+      const [path, line] = split(a.where), old = a.change === "removed" ? diff.files.find((f) => f.path === path)?.old : undefined;
+      if (old && line) a.where = `${old}:${line}`;
+    }
     const mermaid = toMermaid(data);
     const error = await mermaidError(mermaid);
     drawn.push({ ...data, mermaid, ...(error ? { error } : {}) });
@@ -104,8 +116,8 @@ export async function start(o: { target: string; range?: string; plan?: string; 
   if (existsSync(join(dir, "meta.json"))) {
     const s = read(id);
     if (s.state !== "failed" || Date.now() - statSync(join(dir, "meta.json")).mtimeMs < RETRY_MS) return id;
-    rmSync(dir, { recursive: true, force: true });
-  } else if (existsSync(dir) && Date.now() - statSync(dir).mtimeMs > 60_000) rmSync(dir, { recursive: true, force: true }); // a start that broke off
+    discard(dir);
+  } else if (existsSync(dir) && Date.now() - statSync(dir).mtimeMs > START_MS) discard(dir); // a start that broke off
   mkdirSync(RUNS, { recursive: true, mode: 0o700 });
   chmodSync(STATE, 0o700);
   // The folder is the claim on the id: of two callers at the same moment, one starts the job and the other joins it.
@@ -131,7 +143,10 @@ export async function start(o: { target: string; range?: string; plan?: string; 
 export function read(id: string): State {
   const dir = join(RUNS, id);
   if (!/^[0-9a-f]{12}$/.test(id) || !existsSync(dir)) throw new UserError(`no guide '${id}'`);
-  if (!existsSync(join(dir, "meta.json"))) return { state: "running", id, seconds: 0 }; // another caller starts it at this moment
+  if (!existsSync(join(dir, "meta.json"))) {
+    // Another caller starts it at this moment, or its start broke off.
+    return Date.now() - statSync(dir).mtimeMs < START_MS ? { state: "running", id, seconds: 0 } : { state: "failed", id, error: "the job did not start; ask again" };
+  }
   const look = (): State | null => {
     if (existsSync(join(dir, "result.json"))) return { state: "done", id, result: JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) };
     if (existsSync(join(dir, "error"))) return { state: "failed", id, error: readFileSync(join(dir, "error"), "utf8") };

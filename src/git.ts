@@ -32,11 +32,11 @@ export interface Target extends Range { repo: string; title: string; url?: strin
 const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|uv\.lock|poetry\.lock|go\.sum|Package\.resolved|Gemfile\.lock|composer\.lock)$/;
 const GENERATED = /(^|\/)(dist|build|vendor|node_modules|generated|__generated__|__snapshots__)\/|\.(snap|map|min\.js|min\.css)$|(^|\/)drizzle\/meta\/|(^|\/)[^/]*[.-]?generated\.[^/]+$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|pdf|woff2?|ttf|otf|zip|gz|mp[34]|mov|wasm|sqlite|db)$/i;
-const PRIVATE = /(^|\/)secrets?\/|(^|\/)\.docker\/config\.json$|(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|env\.[^/]*|\.envrc|[^/]*service[-_]?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
+const PRIVATE = /(^|\/)secrets?\/|(^|\/)\.docker\/config\.json$|(^|\/)\.aws\/[^/]+$|(^|\/)(\.env([-_.][^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|env\.[^/]*|\.envrc|[^/]*service[-_]?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(token|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?|tokens(\.(txt|env|csv))?)$/i;
 
 export function kindOf(path: string, binary = false): Kind {
   // Source code that is named after secrets (credentials.ts) is code. Data files with such names are private.
-  if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|vue|svelte|py|rs|go|java|kt|scala|swift|dart|ex|exs|rb|php|cs|c|cc|cpp|h|md|mdx)$/i.test(path)) return "private";
+  if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|vue|svelte|py|rs|go|java|kt|scala|swift|dart|ex|exs|rb|php|cs|c|cc|cpp|h|proto|graphql|sql)$/i.test(path)) return "private";
   if (binary || BINARY.test(path)) return "binary";
   if (LOCK.test(path) || GENERATED.test(path)) return "generated";
   if (/(^|\/)(tests?|__tests__|e2e|spec|fixtures|[^/]*Tests)\/|\.(test|spec)\.[^/]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/.test(path)) return "test";
@@ -162,7 +162,7 @@ export const STATUS = { A: "new file", M: "existing file", D: "deleted file", R:
 // The counts have an upper limit, so a very long line costs little time.
 const ASSIGNED = /((?:pass(?:word|wd|phrase)?|pwd|\bpw|secret|token|api_?key|private_?key|credential|auth_?key)\w{0,40}["']?\s{0,8}(?::|=|=>)\s{0,8}["'`])([^"'`\s]{8,})(?=["'`])/gi;
 // A line of the diff text can start with its line number and a + or - sign.
-const ENV_LINE = /^((?:\d{1,7} )?[+\- ]?[ \t]{0,40}(?:export[ \t]+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]{0,40}=)(?!\{\{)[^\s"'`]{6,}$/gm;
+const ENV_LINE = /^((?:\d{1,7} )?[+\- ]?[ \t]{0,40}(?:export[ \t]+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]{0,40}=)(?!\{\{)[^\s"'`()]{6,}$/gim;
 export const mask = (s: string) => s.replace(ASSIGNED, "$1{{pii:hidden}}").replace(ENV_LINE, "$1{{pii:hidden}}");
 export const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -218,8 +218,12 @@ export async function resolveTarget(target: string, range?: string, local = fals
   const path = resolve(target.replace(/^~(?=\/|$)/, HOME));
   if (!existsSync(path)) throw new UserError(`'${target}' is not a pull request, a snapshot name or a path on this host`);
   const real = realpathSync(path);
-  try { git(real, "rev-parse", "--git-dir"); } catch { throw new UserError(`'${target}' is not a git repository`); }
-  if (!local && !ROOTS.some((r) => existsSync(r) && `${real}/`.startsWith(`${realpathSync(r)}/`))) throw new UserError("the path is outside the allowed folders (DRAW_CHANGE_ROOTS)");
+  const allowed = (p: string) => ROOTS.some((r) => existsSync(r) && `${p}/`.startsWith(`${realpathSync(r)}/`));
+  let store: string[];
+  try { store = git(real, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").trim().split("\n"); } catch { throw new UserError(`'${target}' is not a git repository`); }
+  // A .git file can point to a repository in another place. For the tool, that place must be allowed too.
+  if (!local && !store.every((p) => existsSync(p) && allowed(realpathSync(p)))) throw new UserError("the repository data is outside the allowed folders (DRAW_CHANGE_ROOTS)");
+  if (!local && !allowed(real)) throw new UserError("the path is outside the allowed folders (DRAW_CHANGE_ROOTS)");
   const dots = /^(.+?)\.\.\.?(.+)$/.exec(range ?? "");
   const three = range?.includes("...");
   const r: Range = dots
