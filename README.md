@@ -108,15 +108,52 @@ A snapshot name wins over a folder of the same name. For the folder, write `./my
 
 Create the bare repository on the host first: `git init --bare ~/.cache/draw-change/snapshots/myrepo.git`.
 
-### 6. CI
+### 6. In the CI of another repository, on demand
 
 Untested.
 
-```bash
-draw-change guide . "origin/$BASE_BRANCH" --html guide.html >> "$GITHUB_STEP_SUMMARY"
+draw-change never starts by itself in another repository. To get a guide there, start a workflow by hand. The workflow below has only the manual trigger. Do not add a `pull_request` or `push` trigger to it.
+
+```yaml
+name: Reading guide
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base branch
+        default: main
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: git clone --depth 1 https://github.com/jainChetan81/draw-change "$RUNNER_TEMP/draw-change"
+      - run: cd "$RUNNER_TEMP/draw-change" && bun install --frozen-lockfile && bun run setup
+      - run: |
+          "$RUNNER_TEMP/draw-change/bin/draw-change" guide . "origin/$BASE" --html guide.html >> "$GITHUB_STEP_SUMMARY"
+        env:
+          BASE: ${{ inputs.base }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: guide
+          path: guide.html
 ```
 
-Keep `guide.html` as a build artifact. The program never comments on the pull request.
+Start it on the branch that you want a guide for: `gh workflow run "Reading guide" --ref my-branch`.
+
+The key is a secret of the repository that runs the workflow. This repository holds no secret. The program never comments on the pull request.
+
+## Checks of this repository
+
+`.github/workflows/ci.yml` checks the code of this repository. It runs `bun run typecheck` and `bun test` once for each commit of a pull request, and for each push to `main`. A change to only `README.md` or `AGENTS.md` starts no run. The workflow uses no secret and draws nothing.
 
 ## Settings
 
