@@ -1,12 +1,23 @@
+import { afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git, type Range } from "../src/git.ts";
 
+const made: string[] = [];
+/** A temporary folder. It is deleted after the tests, so a run leaves nothing behind. */
+export function temp(prefix: string, root = tmpdir()): string {
+  const dir = mkdtempSync(join(root, prefix));
+  made.push(dir);
+  return dir;
+}
+// bunfig.toml loads this file before the tests, so the hook covers each test file. Bun sends no "exit" event after tests.
+afterAll(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
 type Tree = Record<string, string | Uint8Array | null>;
 /** A small repository with two commits. null deletes a file. */
 export function repo(before: Tree, after: Tree): Range {
-  const dir = mkdtempSync(join(tmpdir(), "draw-change-"));
+  const dir = temp("draw-change-");
   git(dir, "init", "-q", "-b", "main");
   const commit = (t: Tree, msg: string) => {
     for (const [p, v] of Object.entries(t)) {

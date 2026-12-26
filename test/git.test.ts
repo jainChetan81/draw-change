@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Diff, git, kindOf, mask, readPlan, resolveTarget, sizeOf } from "../src/git.ts";
-import { repo } from "./helpers.ts";
+import { repo, temp } from "./helpers.ts";
 
 test("kinds", () => {
   const kinds = { "src/a.ts": "code", "src/a.test.ts": "test", "tests/x.py": "test", "README.md": "docs", "bun.lock": "generated", "a/Generated.swift": "generated", "x.png": "binary", "drizzle/meta/0010_snapshot.json": "generated", ".env": "private", "app/.env.local": "private", ".env.example": "code", "certs/tls.key": "private" };
@@ -104,7 +104,7 @@ test("files named as secrets are private; code named after secrets is code", () 
 
 test("a plan file outside the allowed folders is refused for the tool and read for the command line", () => {
   const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
-  const out = join(mkdtempSync(join(realpathSync("/var/tmp"), "draw-plan-")), "plan.md");
+  const out = join(temp("draw-plan-", realpathSync("/var/tmp")), "plan.md");
   writeFileSync(out, "the plan");
   expect(() => readPlan(out, r)).toThrow("not in the change");
   expect(readPlan(out, r, true)).toBe("the plan");
@@ -112,7 +112,7 @@ test("a plan file outside the allowed folders is refused for the tool and read f
 
 test("the command line reads a repository outside the allowed folders; the tool does not", async () => {
   const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
-  const out = mkdtempSync(join(realpathSync("/var/tmp"), "draw-any-"));
+  const out = temp("draw-any-", realpathSync("/var/tmp"));
   git(out, "clone", "-q", r.dir, "copy");
   expect((await resolveTarget(join(out, "copy"), `${r.base}..${r.head}`, true)).head).toBe(r.head);
   expect(resolveTarget(join(out, "copy"), `${r.base}..${r.head}`)).rejects.toThrow("outside the allowed folders");
@@ -120,9 +120,9 @@ test("the command line reads a repository outside the allowed folders; the tool 
 
 test("the tool refuses a folder whose .git file points outside the allowed folders", async () => {
   const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
-  const out = mkdtempSync(join(realpathSync("/var/tmp"), "draw-far-"));
+  const out = temp("draw-far-", realpathSync("/var/tmp"));
   git(out, "clone", "-q", r.dir, "far");
-  const door = mkdtempSync(join(realpathSync("/tmp"), "draw-door-"));
+  const door = temp("draw-door-", realpathSync("/tmp"));
   writeFileSync(join(door, ".git"), `gitdir: ${join(out, "far/.git")}\n`);
   expect(resolveTarget(door, `${r.base}..${r.head}`)).rejects.toThrow("outside the allowed folders");
   expect((await resolveTarget(r.dir, `${r.base}..${r.head}`)).head).toBe(r.head);

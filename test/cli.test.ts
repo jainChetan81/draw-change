@@ -1,9 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../src/git.ts";
-import { repo } from "./helpers.ts";
+import { repo, temp } from "./helpers.ts";
 
 // The whole program as a person runs it on a machine without systemd: command line, detached job, model stand-in, pictures, one-file page.
 const code = Array.from({ length: 500 }, (_, i) => `call${i}();`).join("\n");
@@ -19,7 +18,7 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch() {
     .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""));
 } });
 afterAll(() => server.stop(true));
-const state = mkdtempSync(join(tmpdir(), "draw-change-cli-"));
+const state = temp("draw-change-cli-");
 const run = async (cwd: string, ...args: string[]) => {
   const p = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...args], { cwd, stdout: "pipe", stderr: "pipe",
     env: { PATH: process.env.PATH!, HOME: state, DRAW_CHANGE_STATE: state, DRAW_CHANGE_RUNNER: "process", DRAW_CHANGE_GATEWAY: `http://127.0.0.1:${server.port}`, DRAW_CHANGE_KEY: "test", DRAW_CHANGE_ROOTS: "/nowhere" } });
