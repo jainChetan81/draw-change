@@ -4,7 +4,7 @@ Each diff line starts with its line number. `12 +text` is added, `old 9 -text` i
 
 ## Always
 - `summary`: at most 3 plain sentences. Say what the system does differently now, not what was edited. Name bug fixes, stored-data migrations and changed failure handling if they matter.
-- `look_first`: at most 5 places where a mistake would hurt most: data loss, ordering, limits, access, money, failure paths. Give each a `where` (path:line from the diff), a `quote`, and `why`: what breaks if this line is wrong. Check the claim against the code around the line before you write it. Best first.
+- `look_first`: at most 5 places where a mistake would hurt most: data loss, ordering, limits, access, money, failure paths. Give each a `where` (path:line from the diff), a `quote`, and `why`: what breaks if this line is wrong. Check the claim against the code around the line before you write it: a check above the line, a helper in the same file or an earlier parse often makes it safe. A danger that is real only if code you cannot see lacks a guard is a question: put it in `unsure`, not here. A change that something outside the repository can depend on (a deleted script, a setting, stored data) can stay here. Fewer places are better than doubtful ones. Best first.
 - `unsure`: what you could not confirm from the diff. Empty is fine.
 - `plan_gaps`: only if a plan is given. At most 6 differences between plan and diff: planned but not in the diff, or in the diff but not planned. Say "not seen in the diff", because the work can be elsewhere. Else empty.
 

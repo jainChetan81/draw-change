@@ -40,6 +40,18 @@ test("a huge file is cut and named", () => {
   expect(m.text).toContain("small.ts");
 });
 
+test("the model sees code well above an edit; a diff that is too long goes with less", () => {
+  const file = (last: string, line: string, n: number) => `const guard = 1;\n${line.repeat(n)}${last}\n`;
+  const near = new Diff(repo({ "a.ts": file("old", "x\n", 50) }, { "a.ts": file("new", "x\n", 50) }));
+  expect(near.forModel().text).toContain("1  const guard = 1;");
+  expect([...near.added.get("a.ts")!]).toEqual([52]);
+  const long = "y".repeat(2000) + "\n";
+  const far = new Diff(repo({ "a.ts": file("old", long, 50) }, { "a.ts": file("new", long, 50) }));
+  expect(far.forModel().text).not.toContain("const guard");
+  expect(far.forModel().unread).toEqual([]);
+  expect(far.text.get("a.ts")!.split("\n")).toHaveLength(9); // header, 6 lines of context, 2 edits
+});
+
 test("targets: ranges work, options and foreign paths are refused", async () => {
   const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
   expect(await resolveTarget(r.dir, "HEAD~1..HEAD")).toMatchObject({ base: r.base, head: r.head, title: "head" });

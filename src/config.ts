@@ -28,6 +28,9 @@ export const BIG_FILES = 10;
 export const BIG_FOLDERS = 3;
 /** From this many code files on, an overview alone hides whole flows. */
 export const THEME_FILES = 30;
+/** Unchanged lines around each edit that the model reads. The wide one is used when the whole diff then fits the budgets. */
+export const WIDE_CONTEXT = 60;
+export const CONTEXT = 6;
 /** Characters of diff that the model reads (about 150k tokens). Files over the budget are listed as not read. */
 export const DIFF_BUDGET = 500_000;
 export const FILE_BUDGET = 80_000;

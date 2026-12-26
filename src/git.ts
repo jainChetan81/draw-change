@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BIG_FILES, BIG_FOLDERS, BIG_LINES, CLONES, DIFF_BUDGET, FILE_BUDGET, HOME, ROOTS, SNAPSHOTS } from "./config.ts";
+import { BIG_FILES, BIG_FOLDERS, BIG_LINES, CLONES, CONTEXT, DIFF_BUDGET, FILE_BUDGET, HOME, ROOTS, SNAPSHOTS, WIDE_CONTEXT } from "./config.ts";
 
 /** An error whose text is safe and useful for the caller. */
 export class UserError extends Error {}
@@ -95,8 +95,17 @@ export class Diff {
   constructor(readonly range: Range) {
     this.files = changedFiles(range);
     this.byPath = new Map(this.files.map((f) => [f.path, f]));
+    this.#load(WIDE_CONTEXT);
+    // The guard that makes a change safe is often some lines above it. A diff that is too long with them goes with less.
+    const sent = this.files.filter((f) => f.kind === "code" || f.kind === "test" || f.kind === "docs").map((f) => ({ f, size: this.text.get(f.path)?.length ?? 0 }));
+    if (sent.reduce((n, x) => n + x.size, 0) > DIFF_BUDGET || sent.some((x) => x.f.kind === "code" && x.size > FILE_BUDGET)) this.#load(CONTEXT);
+  }
+
+  #load(context: number): void {
+    const { range } = this;
+    this.text.clear();
     const raw = this.files.length
-      ? git(range.dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "-U6", "--src-prefix=a/", "--dst-prefix=b/", range.base, range.head)
+      ? git(range.dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", `-U${context}`, "--src-prefix=a/", "--dst-prefix=b/", range.base, range.head)
       : "";
     // One "diff --git" block per file, in the same order as --name-status.
     // Split only after a real line end: file content can hold "\rdiff --git".
