@@ -26,7 +26,7 @@ const MAX_S = 1500;
 /** Bun reads .env and bunfig.toml from the folder that it starts in: a job starts in the folder of this program. */
 const HERE = join(import.meta.dir, "..");
 
-const save = (file: string, text: string) => { const t = `${file}.${process.pid}.tmp`; writeFileSync(t, text, { mode: 0o600 }); renameSync(t, file); };
+export const save = (file: string, text: string) => { const t = `${file}.${process.pid}.tmp`; writeFileSync(t, text, { mode: 0o600 }); renameSync(t, file); };
 const unit = (id: string) => `draw-change-${id}`;
 /** Where a job runs: a systemd unit of its own, or a detached process where systemd is absent (macOS, containers). */
 const SYSTEMD = (process.env.DRAW_CHANGE_RUNNER ?? (process.platform === "linux" && process.env.XDG_RUNTIME_DIR && Bun.which("systemd-run") ? "systemd" : "process")) === "systemd";
@@ -63,7 +63,7 @@ export async function build(target: Target, plan: string | undefined, id = "test
     const data = toData(p, i, problems);
     // A removed line was in the file under its old name. Cite that name: the base commit has no other.
     for (const a of data.arrows) {
-      const [path, line] = split(a.where), old = a.change === "removed" ? diff.files.find((f) => f.path === path)?.old : undefined;
+      const [path, line] = split(a.where), old = a.change === "removed" ? diff.byPath.get(path)?.old : undefined;
       if (old && line) a.where = `${old}:${line}`;
     }
     const mermaid = toMermaid(data);

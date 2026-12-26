@@ -1,6 +1,6 @@
 import type { Picture, Problem } from "./check.ts";
 import { split } from "./check.ts";
-import type { Size } from "./git.ts";
+import { norm, type Size } from "./git.ts";
 
 /** The checked picture as data. Renderers read only this; `mermaid` is the text of the built-in one. */
 export interface DrawnPicture {
@@ -65,7 +65,6 @@ export function toMermaid(p: Omit<DrawnPicture, "mermaid">): string {
   return out.join("\n");
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /** A removed line is at the base commit. */
 const link = (r: Result, where: string, removed = false) => {
   const [path, line] = split(where);
@@ -76,18 +75,18 @@ const facts = (r: Result) => `${r.repo} ${r.base.slice(0, 8)}..${r.head.slice(0,
 const files = (l: string[], max: number) => l.slice(0, max).join(", ") + (l.length > max ? ` and ${l.length - max} more` : "");
 
 export function toMarkdown(r: Result, pageUrl?: string): string {
-  const o = [`# Reading guide: ${oneLine(r.title)}`, "", facts(r), "", `_${NOTE}_`, ""];
-  if (r.problems.length) o.push(`**${r.problems.length} check${r.problems.length > 1 ? "s" : ""} failed after one repair. Do not trust the marked parts:**`, ...r.problems.map((p) => `- ${oneLine(p)}`), "");
-  o.push(oneLine(r.summary), "", "## Look here first", "");
+  const o = [`# Reading guide: ${norm(r.title)}`, "", facts(r), "", `_${NOTE}_`, ""];
+  if (r.problems.length) o.push(`**${r.problems.length} check${r.problems.length > 1 ? "s" : ""} failed after one repair. Do not trust the marked parts:**`, ...r.problems.map((p) => `- ${norm(p)}`), "");
+  o.push(norm(r.summary), "", "## Look here first", "");
   if (!r.look_first.length) o.push("Nothing stands out.");
-  r.look_first.forEach((l, i) => { const u = link(r, l.where); o.push(`${i + 1}. ${u ? `[\`${l.where}\`](${u})` : `\`${l.where}\``}: ${oneLine(l.why)}`); });
-  for (const p of r.pictures) o.push("", `## ${oneLine(p.title)}`, "", ...(p.error ? [`The picture is invalid Mermaid and is not shown: ${oneLine(p.error)}`] : ["```mermaid", p.mermaid, "```"]));
+  r.look_first.forEach((l, i) => { const u = link(r, l.where); o.push(`${i + 1}. ${u ? `[\`${l.where}\`](${u})` : `\`${l.where}\``}: ${norm(l.why)}`); });
+  for (const p of r.pictures) o.push("", `## ${norm(p.title)}`, "", ...(p.error ? [`The picture is invalid Mermaid and is not shown: ${norm(p.error)}`] : ["```mermaid", p.mermaid, "```"]));
   if (!r.pictures.length) o.push("", "No picture: the change is small enough to read directly.");
-  if (r.plan) o.push("", "## Plan against diff", "", ...(r.plan_gaps.length ? r.plan_gaps.map((g) => `- ${oneLine(g)}`) : ["- No difference found."]));
+  if (r.plan) o.push("", "## Plan against diff", "", ...(r.plan_gaps.length ? r.plan_gaps.map((g) => `- ${norm(g)}`) : ["- No difference found."]));
   if (r.unread.length) o.push("", "## Not read by the model (too large)", "", ...r.unread.map((f) => `- ${f}`));
   const left = Object.entries(r.left);
-  if (left.length) o.push("", "## Changed files not in a picture", "", ...left.map(([why, l]) => `- ${oneLine(why)} (${l.length}): ${files(l, 12)}`));
-  if (r.unsure.length) o.push("", "## Not certain", "", ...r.unsure.map((u) => `- ${oneLine(u)}`));
+  if (left.length) o.push("", "## Changed files not in a picture", "", ...left.map(([why, l]) => `- ${norm(why)} (${l.length}): ${files(l, 12)}`));
+  if (r.unsure.length) o.push("", "## Not certain", "", ...r.unsure.map((u) => `- ${norm(u)}`));
   if (pageUrl) o.push("", `Page: ${pageUrl}`);
   return `${o.join("\n")}\n`;
 }
@@ -121,7 +120,8 @@ function parts(r: Result, p: DrawnPicture): string {
   const mark = (x: { change: Mark; failed: boolean }) => `${WORD[x.change] || "not changed"}${x.failed ? ", CHECK FAILED" : ""}`;
   const name = new Map(p.boxes.map((b) => [b.id, b.label]));
   const cite = (w: string, removed: boolean) => { const u = link(r, w, removed); return `<code>${u ? `<a href="${esc(u)}">${esc(w)}</a>` : esc(w)}</code>`; };
-  return `${p.archify && "numbered" in p.archify && p.archify.numbered ? `<p class="note">This picture has no room for the arrow texts. Each arrow shows its number in the list below.</p>` : ""}<details class="fold"${p.archify && "numbered" in p.archify && p.archify.numbered ? " open" : ""}><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ol>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where, a.change === "removed")}</li>`).join("")}</ol></details>`;
+  const numbered = p.archify && "numbered" in p.archify && p.archify.numbered;
+  return `${numbered ? `<p class="note">This picture has no room for the arrow texts. Each arrow shows its number in the list below.</p>` : ""}<details class="fold"${numbered ? " open" : ""}><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ol>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where, a.change === "removed")}</li>`).join("")}</ol></details>`;
 }
 
 /** For a page in one file: gives the data URI of a stored picture file. The page then has no script, and Mermaid stays as text. */

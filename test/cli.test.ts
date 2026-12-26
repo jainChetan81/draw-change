@@ -8,14 +8,13 @@ import { repo } from "./helpers.ts";
 // The whole program as a person runs it on a machine without systemd: command line, detached job, model stand-in, pictures, one-file page.
 const code = Array.from({ length: 500 }, (_, i) => `call${i}();`).join("\n");
 const r = repo({ "hub/a.ts": "one();\n" }, { "hub/a.ts": `one();\n${code}\n` });
-const answer = (line: string) => ({ summary: "It adds calls.", look_first: [{ where: "hub/a.ts:2", quote: "call0()", why: "first call" }], not_drawn: [], unsure: [], plan_gaps: [],
+const answer = { summary: "It adds calls.", look_first: [{ where: "hub/a.ts:2", quote: "call0()", why: "first call" }], not_drawn: [], unsure: [], plan_gaps: [],
   pictures: [{ title: "Overview", boxes: [{ id: "a", label: "Hub", group: "", change: "changed", files: ["hub/a.ts"] }, { id: "b", label: "Calls", group: "", change: "changed", files: ["hub/a.ts"] }],
-    arrows: [{ from: "a", to: "b", label: "calls", change: "new", where: "hub/a.ts:3", quote: line }] }] });
+    arrows: [{ from: "a", to: "b", label: "calls", change: "new", where: "hub/a.ts:3", quote: "call1()" }] }] };
 let seen = 0;
-const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch() {
   seen++;
-  const body = await req.text();
-  const text = JSON.stringify(answer("call1()"));
+  const text = JSON.stringify(answer);
   return new Response([{ type: "content_block_delta", delta: { type: "text_delta", text } }, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }]
     .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""));
 } });

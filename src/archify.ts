@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { split } from "./check.ts";
-import { type ChangedFile, git, type Range } from "./git.ts";
+import { type ChangedFile, git, norm, type Range } from "./git.ts";
 import type { DrawnPicture } from "./render.ts";
 
 const NODE = process.env.DRAW_CHANGE_NODE ?? Bun.which("node");
@@ -16,7 +16,7 @@ export function toArchify(p: Data, o: Range & { url: string; web: boolean; files
   const id = new Map(p.boxes.map((b, i) => [b.id, `n${i}`]));
   const status = new Map(o.files.map((f) => [f.path, f.status]));
   const old = new Map(o.files.map((f) => [f.path, f.old]));
-  const text = (s: string) => s.replace(/\s+/g, " ").trim() || "unnamed";
+  const text = (s: string) => norm(s) || "unnamed";
   // Archify reads a removed element at the base commit and every other one at the head. It accepts 3 sources; the page lists all files.
   const sources = (files: string[], removed: boolean): Source[] => files.filter((f) => (status.get(f) === "D") === removed && f.length <= 240).slice(0, 3).map((path) => ({ path }));
   const groups = [...new Set(p.boxes.map((b) => b.group.trim()).filter(Boolean))];

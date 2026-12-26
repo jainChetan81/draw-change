@@ -42,7 +42,7 @@ function token(): string {
 }
 
 /** Join a Messages API event stream. `stop` stays empty when the stream broke off. */
-export function readStream(body: string): { text: string; stop: string; error: string; input: number; output: number } {
+function readStream(body: string): { text: string; stop: string; error: string; input: number; output: number } {
   const r = { text: "", stop: "", error: "", input: 0, output: 0 };
   for (const line of body.split("\n")) {
     if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
