@@ -9,8 +9,9 @@ export interface Pr { url: string; createdAt: string; state: string; changedFile
 
 /** New open pull requests that are big. `since` is the creation time of the newest one already handled. */
 export function pick(prs: Pr[], since: string): Pr[] {
-  return prs.filter((p) => p.createdAt > since && p.state === "OPEN" &&
-    sizeOf((p.files?.nodes ?? []).map((f) => ({ path: f.path, added: f.additions, deleted: f.deletions, kind: kindOf(f.path) }))).big);
+  // GitHub lists 100 files at most here. A pull request with more files is taken as big.
+  return prs.filter((p) => p.createdAt > since && p.state === "OPEN" && ((!!p.files && p.changedFiles > p.files.nodes.length) ||
+    sizeOf((p.files?.nodes ?? []).map((f) => ({ path: f.path, added: f.additions, deleted: f.deletions, kind: kindOf(f.path) }))).big));
 }
 
 /** One pass: ask GitHub for the owner's newest pull requests. It runs beside the PR, so it cannot delay or fail it. */

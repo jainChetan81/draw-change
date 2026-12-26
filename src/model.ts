@@ -45,7 +45,8 @@ function token(): string {
 function readStream(body: string): { text: string; stop: string; error: string; input: number; output: number } {
   const r = { text: "", stop: "", error: "", input: 0, output: 0 };
   for (const line of body.split("\n")) {
-    if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
+    // Some gateways end the stream with "data: [DONE]". The same text inside an answer is content.
+    if (!line.startsWith("data:") || line.slice(5).trim() === "[DONE]") continue;
     const e = JSON.parse(line.slice(5));
     const u = e.message?.usage ?? e.usage;
     if (u) {
@@ -97,7 +98,7 @@ export async function ask(messages: Msg[], usage: Usage): Promise<{ guide: Guide
       if (r.stop === "refusal" || r.stop === "max_tokens") { last = `the model stopped early (${r.stop})`; break; }
       if (r.error || !r.stop) { last = `the answer broke off${r.error ? ` (${r.error})` : ""}`; continue; }
       const raw = r.text;
-      return { raw, guide: Guide.parse(JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""))) };
+      return { raw, guide: Guide.parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""))) };
     } catch (e) {
       last = "the model answer was not in the agreed format";
       wrong = `\nAn earlier answer was refused: ${e instanceof z.ZodError ? e.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : "not valid JSON"}.`;
