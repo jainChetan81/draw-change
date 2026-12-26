@@ -86,7 +86,14 @@ test("diff blocks stay with their file: links, and content that looks like a dif
 test("files named as secrets are private; code named after secrets is code", () => {
   for (const p of ["credentials.yaml", ".pgpass", ".git-credentials", "terraform/terraform.tfvars", "deploy/server.key.bak", "auth/token.txt", "config/password.txt", "aws/credentials", "k8s/app-secrets.yaml", "id_ed25519.pub"])
     expect([p, kindOf(p)]).toEqual([p, "private"]);
-  for (const p of ["src/credentials.ts", "lib/token_store.py", "docs/secrets.md", "src/tokenizer.rs", "config/secrets.yaml.example"]) expect([p, kindOf(p)]).not.toEqual([p, "private"]);
+  for (const p of ["env.production", "gcp/service_account.json", ".docker/config.json", "secrets/prod.yaml", "config/prod.env"]) expect([p, kindOf(p)]).toEqual([p, "private"]);
+  // The sample value is built here, so that no tool on the way rewrites it.
+  const v = "x".repeat(12);
+  expect(mask(`12 +DB_PASSWORD=${v}\n13  API_TOKEN=${v}\n14 +PORT=8080`)).toBe("12 +DB_PASSWORD={{pii:hidden}}\n13  API_TOKEN={{pii:hidden}}\n14 +PORT=8080");
+  const t0 = Date.now();
+  mask(`TOKEN_${"A".repeat(200_000)}\n${"token".repeat(40_000)}`);
+  expect(Date.now() - t0).toBeLessThan(2000);
+  for (const p of ["src/credentials.ts", "web/CredentialsForm.vue", "lib/token_store.py", "docs/secrets.md", "src/tokenizer.rs", "config/secrets.yaml.example"]) expect([p, kindOf(p)]).not.toEqual([p, "private"]);
 });
 
 test("a plan file outside the allowed folders is refused for the tool and read for the command line", () => {

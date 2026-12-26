@@ -158,7 +158,7 @@ The checks do not prove that an arrow label is true.
 - The diff goes to the model endpoint and nowhere else. Nothing is posted to a pull request or a chat.
 - Files that are named as secrets are never sent: `.env`, keys, credentials, `*.tfvars`, `.pgpass` and similar names. The list is `PRIVATE` in `src/git.ts`.
 - In other files, quoted passwords and `KEY=value` lines with secret names are masked. This is best effort: a secret under an ordinary name in an ordinary file reaches the model endpoint. Put a redacting gateway in front for more.
-- The command line trusts a repository as git does: `git add` for the snapshot runs the clean filters of that repository. The MCP tool makes no snapshot and runs no filter, hook or file monitor.
+- The command line trusts a repository as git does: `git add` for the snapshot runs the clean filters of that repository. The MCP tool makes no snapshot and switches off the hooks, the file monitor, signature checks and lazy fetches of the repository that it reads. This is a guard, not a sandbox: set `DRAW_CHANGE_ROOTS` to folders with repositories that you trust.
 - Logs hold sizes, times and error names. They never hold the diff, the answer or a key.
 - Archify runs in a process of its own with no token, no `gh` and a temporary home folder.
 

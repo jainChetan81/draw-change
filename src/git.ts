@@ -9,8 +9,8 @@ export class UserError extends Error {}
 export function git(dir: string, ...args: string[]): string { return gitEnv(dir, {}, ...args); }
 function gitEnv(dir: string, env: Record<string, string>, ...args: string[]): string {
   // A repository that someone else made must not start programs through its own settings: no file monitor, no hooks, no pager.
-  const p = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", ...args], {
-    stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env },
+  const p = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", "-c", "log.showSignature=false", ...args], {
+    stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", ...env },
   });
   if (p.exitCode !== 0) throw new UserError(`git ${args[0]} failed: ${p.stderr.toString().trim().slice(0, 300)}`);
   return p.stdout.toString();
@@ -32,11 +32,11 @@ export interface Target extends Range { repo: string; title: string; url?: strin
 const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|uv\.lock|poetry\.lock|go\.sum|Package\.resolved|Gemfile\.lock|composer\.lock)$/;
 const GENERATED = /(^|\/)(dist|build|vendor|node_modules|generated|__generated__|__snapshots__)\/|\.(snap|map|min\.js|min\.css)$|(^|\/)drizzle\/meta\/|(^|\/)[^/]*[.-]?generated\.[^/]+$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|pdf|woff2?|ttf|otf|zip|gz|mp[34]|mov|wasm|sqlite|db)$/i;
-const PRIVATE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|\.envrc|service-?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
+const PRIVATE = /(^|\/)secrets?\/|(^|\/)\.docker\/config\.json$|(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|env\.[^/]*|\.envrc|[^/]*service[-_]?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
 
 export function kindOf(path: string, binary = false): Kind {
   // Source code that is named after secrets (credentials.ts) is code. Data files with such names are private.
-  if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|rb|php|cs|c|cc|cpp|h|md|mdx)$/i.test(path)) return "private";
+  if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|vue|svelte|py|rs|go|java|kt|scala|swift|dart|ex|exs|rb|php|cs|c|cc|cpp|h|md|mdx)$/i.test(path)) return "private";
   if (binary || BINARY.test(path)) return "binary";
   if (LOCK.test(path) || GENERATED.test(path)) return "generated";
   if (/(^|\/)(tests?|__tests__|e2e|spec|fixtures|[^/]*Tests)\/|\.(test|spec)\.[^/]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/.test(path)) return "test";
@@ -144,9 +144,10 @@ export class Diff {
     for (const f of [...this.files].sort((a, b) => rank[a.kind] - rank[b.kind])) {
       if (rank[f.kind] === 9) continue; // never sent: no use to the reader, or private
       const cap = f.kind === "code" ? FILE_BUDGET : FILE_BUDGET / 8;
-      let t = mask(this.text.get(f.path) ?? "");
+      let t = this.text.get(f.path) ?? "";
       const cut = t.length > cap;
-      if (cut) t = t.slice(0, t.lastIndexOf("\n", cap)) + "\n[cut]";
+      if (cut) t = t.slice(0, Math.max(0, t.lastIndexOf("\n", cap))) + "\n[cut]";
+      t = mask(t);
       if (t.length > left) { if (f.kind === "code") unread.push(f.path); continue; }
       if (cut && f.kind === "code") unread.push(`${f.path} (first part only)`);
       left -= t.length;
@@ -158,8 +159,10 @@ export class Diff {
 export const STATUS = { A: "new file", M: "existing file", D: "deleted file", R: "renamed file" } as const;
 /** Quoted values of password-like names. The gateway hides known secret formats; this covers plain passwords. */
 // Best effort: a quoted value of 8 or more characters after a name that tells of a secret, and KEY=value lines of environment files.
-const ASSIGNED = /((?:pass(?:word|wd|phrase)?|pwd|\bpw|secret|token|api_?key|private_?key|credential|auth_?key)\w*["']?\s*(?::|=|=>)\s*["'`])([^"'`\s]{8,})(?=["'`])/gi;
-const ENV_LINE = /^([+\- ]?\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]*=)(?!\{\{)[^\s"'`]{6,}$/gm;
+// The counts have an upper limit, so a very long line costs little time.
+const ASSIGNED = /((?:pass(?:word|wd|phrase)?|pwd|\bpw|secret|token|api_?key|private_?key|credential|auth_?key)\w{0,40}["']?\s{0,8}(?::|=|=>)\s{0,8}["'`])([^"'`\s]{8,})(?=["'`])/gi;
+// A line of the diff text can start with its line number and a + or - sign.
+const ENV_LINE = /^((?:\d{1,7} )?[+\- ]?[ \t]{0,40}(?:export[ \t]+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]{0,40}=)(?!\{\{)[^\s"'`]{6,}$/gm;
 export const mask = (s: string) => s.replace(ASSIGNED, "$1{{pii:hidden}}").replace(ENV_LINE, "$1{{pii:hidden}}");
 export const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 

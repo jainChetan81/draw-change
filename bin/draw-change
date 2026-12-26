@@ -1,6 +1,7 @@
 #!/bin/sh
 # Bun reads .env and bunfig.toml from the folder that it starts in. Start it in the folder of this program,
 # never in a repository that someone else made. The program then goes back to the folder of the caller.
+unset CDPATH
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self")

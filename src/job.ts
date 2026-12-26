@@ -115,7 +115,7 @@ export async function start(o: { target: string; range?: string; plan?: string; 
   // A unit of its own, so a restart of the caller (an MCP gateway, a terminal) does not stop the job.
   const job = [process.execPath, join(import.meta.dir, "cli.ts"), "job", id];
   const detach = () => {
-    const child = Bun.spawn(["nice", "-n", "10", ...job], { cwd: HERE, detached: true, stdin: "ignore", stdout: Bun.file(join(dir, "log")), stderr: "ignore" });
+    const child = Bun.spawn(["nice", "-n", "10", ...job], { cwd: HERE, env: Object.fromEntries(Object.entries(process.env).filter(([k, v]) => k !== "DRAW_CHANGE_CWD" && v !== undefined)) as Record<string, string>, detached: true, stdin: "ignore", stdout: Bun.file(join(dir, "log")), stderr: "ignore" });
     save(join(dir, "pid"), String(child.pid));
     child.unref();
   };
@@ -158,6 +158,8 @@ export const pageUrl = (id: string) => `${PAGE_URL}/${id}.html`;
 export async function runJob(id: string): Promise<void> {
   const dir = join(RUNS, id);
   const meta: Meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+  // A unit has this limit from systemd. A job that runs as a process sets it for itself.
+  setTimeout(() => { save(join(dir, "error"), "the job took too long"); process.exit(1); }, MAX_S * 1000).unref();
   try {
     const plan = meta.plan ? readFileSync(join(dir, "plan.txt"), "utf8") : undefined;
     const result = await build(meta.target, plan, id);

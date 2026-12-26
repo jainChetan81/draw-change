@@ -11,7 +11,9 @@ const USAGE = `Reading guide and picture of a code change.
   draw-change mcp | serve | watch | job ID                    used by MCPHub, the page service, the timer and the job unit`;
 
 // bin/draw-change starts Bun in the folder of this program and gives the folder of the caller here.
-if (process.env.DRAW_CHANGE_CWD) { process.chdir(process.env.DRAW_CHANGE_CWD); delete process.env.DRAW_CHANGE_CWD; }
+// A job never goes there: it works with full paths and stays in the program folder.
+if (process.env.DRAW_CHANGE_CWD && process.argv[2] !== "job") process.chdir(process.env.DRAW_CHANGE_CWD);
+delete process.env.DRAW_CHANGE_CWD;
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
