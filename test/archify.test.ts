@@ -32,6 +32,12 @@ test("conversion: every part, arrow, mark and citation arrives", () => {
   expect(toArchify(data, { ...opts, grouped: false }).components[0]!.sublabel).toBe("Hub - 1 file");
 });
 
+test("a removed line in a renamed file is cited by the old name, where the base commit has it", () => {
+  const arrows = [{ from: "a b", to: "n", label: "gone", change: "removed" as const, where: "hub/moved.ts:4", failed: false }];
+  const j = toArchify({ ...data, arrows }, { ...opts, files: [{ path: "hub/moved.ts", status: "R", old: "hub/before.ts" }] });
+  expect(j.connections[0]!.citations).toEqual([{ path: "hub/before.ts", line: 4 }]);
+});
+
 test("the real renderer accepts it, with a GitHub link and with a local repository", async () => {
   for (const d of await Promise.all([drawArchify(data, range, "me/demo", "https://github.com/me/demo/pull/1", files), drawArchify(data, range, "my repo", undefined, files)])) {
     if ("error" in d) throw new Error(d.error);

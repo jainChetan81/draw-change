@@ -10,6 +10,9 @@ const USAGE = `Reading guide and picture of a code change.
   draw-change redraw ID                                       draw a stored guide again, without the model
   draw-change mcp | serve | watch | job ID                    used by MCPHub, the page service, the timer and the job unit`;
 
+// bin/draw-change starts Bun in the folder of this program and gives the folder of the caller here.
+if (process.env.DRAW_CHANGE_CWD) { process.chdir(process.env.DRAW_CHANGE_CWD); delete process.env.DRAW_CHANGE_CWD; }
+
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
 const option = (name: string) => { const i = args.indexOf(name); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
@@ -30,7 +33,7 @@ try {
     await print(s.result);
   } else if (cmd === "size" && a && b && c) {
     const { changedFiles, sizeOf, resolveTarget } = await import("./git.ts");
-    const s = sizeOf(changedFiles(await resolveTarget(a, `${b}..${c}`)));
+    const s = sizeOf(changedFiles(await resolveTarget(a, `${b}..${c}`, true)));
     console.log(`${s.big ? "big" : "small"} codeFiles=${s.codeFiles} codeLines=${s.codeLines} folders=${s.folders}`);
   } else if (cmd === "show" && a) {
     const { read } = await import("./job.ts");

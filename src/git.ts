@@ -32,7 +32,7 @@ export interface Target extends Range { repo: string; title: string; url?: strin
 const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|uv\.lock|poetry\.lock|go\.sum|Package\.resolved|Gemfile\.lock|composer\.lock)$/;
 const GENERATED = /(^|\/)(dist|build|vendor|node_modules|generated|__generated__|__snapshots__)\/|\.(snap|map|min\.js|min\.css)$|(^|\/)drizzle\/meta\/|(^|\/)[^/]*[.-]?generated\.[^/]+$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|pdf|woff2?|ttf|otf|zip|gz|mp[34]|mov|wasm|sqlite|db)$/i;
-const PRIVATE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
+const PRIVATE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|\.envrc|service-?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
 
 export function kindOf(path: string, binary = false): Kind {
   // Source code that is named after secrets (credentials.ts) is code. Data files with such names are private.
@@ -205,7 +205,8 @@ async function pullRequest(owner: string, name: string, n: string): Promise<Targ
 export async function resolveTarget(target: string, range?: string, local = false): Promise<Target> {
   const pr = PR.exec(target);
   if (pr) return pullRequest(pr[1]!, pr[2]!, pr[3]!);
-  if (NAME.test(target) && !(local && existsSync(target))) {
+  // A pushed snapshot wins over a folder of the same name. Write ./name for the folder.
+  if (NAME.test(target) && (existsSync(join(SNAPSHOTS, `${target}.git`)) || !(local && existsSync(target)))) {
     const dir = join(SNAPSHOTS, `${target}.git`);
     if (!existsSync(dir)) throw new UserError(`no snapshot named '${target}'. Push it first; see the README, \"Send work from another machine\".`);
     const r = fromFork(dir, "refs/review/base", "refs/review/head");
@@ -234,7 +235,8 @@ function snapshot(dir: string): string {
     // cp -p: git compares the time of the index with the file times.
     if (existsSync(real)) Bun.spawnSync(["cp", "-p", real, index]);
     const top = git(dir, "rev-parse", "--show-toplevel").trim();
-    gitEnv(top, { GIT_INDEX_FILE: index }, "add", "-A");
+    // An embedded repository with no commit makes git add stop. The other files are still added.
+    try { gitEnv(top, { GIT_INDEX_FILE: index }, "add", "-A", "--ignore-errors"); } catch { /* the snapshot has all files that git can add */ }
     const tree = gitEnv(top, { GIT_INDEX_FILE: index }, "write-tree").trim();
     if (tree === git(dir, "rev-parse", "HEAD^{tree}").trim()) return "HEAD";
     // Fixed dates and names: the same work gives the same commit, and so the stored guide.

@@ -66,9 +66,10 @@ export function toMermaid(p: Omit<DrawnPicture, "mermaid">): string {
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
-const link = (r: Result, where: string) => {
+/** A removed line is at the base commit. */
+const link = (r: Result, where: string, removed = false) => {
   const [path, line] = split(where);
-  return r.url && line ? `https://github.com/${r.repo}/blob/${r.head}/${path.split("/").map(encodeURIComponent).join("/")}#L${line}` : undefined;
+  return r.url && line ? `https://github.com/${r.repo}/blob/${removed ? r.base : r.head}/${path.split("/").map(encodeURIComponent).join("/")}#L${line}` : undefined;
 };
 const n = (c: number, one: string) => `${c} ${one}${c === 1 ? "" : "s"}`;
 const facts = (r: Result) => `${r.repo} ${r.base.slice(0, 8)}..${r.head.slice(0, 8)} · ${n(r.size.files, "file")}, +${r.added} -${r.deleted} · ${n(r.size.codeFiles, "code file")}, ${n(r.size.codeLines, "code line")} · ${r.model}, ${r.seconds} s`;
@@ -119,8 +120,8 @@ function parts(r: Result, p: DrawnPicture): string {
   if (!p.boxes) return ""; // a guide from before the parts were stored
   const mark = (x: { change: Mark; failed: boolean }) => `${WORD[x.change] || "not changed"}${x.failed ? ", CHECK FAILED" : ""}`;
   const name = new Map(p.boxes.map((b) => [b.id, b.label]));
-  const cite = (w: string) => { const u = link(r, w); return `<code>${u ? `<a href="${esc(u)}">${esc(w)}</a>` : esc(w)}</code>`; };
-  return `<details class="fold"><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ul>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where)}</li>`).join("")}</ul></details>`;
+  const cite = (w: string, removed: boolean) => { const u = link(r, w, removed); return `<code>${u ? `<a href="${esc(u)}">${esc(w)}</a>` : esc(w)}</code>`; };
+  return `<details class="fold"><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ul>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where, a.change === "removed")}</li>`).join("")}</ul></details>`;
 }
 
 /** For a page in one file: gives the data URI of a stored picture file. The page then has no script, and Mermaid stays as text. */

@@ -11,4 +11,4 @@ export DRAW_CHANGE_PAGE_URL="${DRAW_CHANGE_PAGE_URL:-http://myhost.example:8791}
 # Snapshots that clients push. The pr-review server uses the same folder, so one push serves both.
 export DRAW_CHANGE_SNAPSHOTS="${DRAW_CHANGE_SNAPSHOTS:-$HOME/.cache/pr-review/repos}"
 export DRAW_CHANGE_NOTIFY="${DRAW_CHANGE_NOTIFY:-$HOME/Code/draw-change/deploy/notify-hub.sh}"
-exec bun "$HOME/Code/draw-change/src/cli.ts" "$@"
+exec "$HOME/Code/draw-change/bin/draw-change" "$@"

@@ -14,14 +14,20 @@ export type State = { state: "running"; id: string; seconds: number } | { state:
 
 /** A failure is returned as it is for this long. After that, the same request tries again. */
 const RETRY_MS = 10 * 60_000;
+/** The longest time of one job, in seconds. */
+const MAX_S = 1500;
+/** Bun reads .env and bunfig.toml from the folder that it starts in: a job starts in the folder of this program. */
+const HERE = join(import.meta.dir, "..");
 
 const save = (file: string, text: string) => { const t = `${file}.${process.pid}.tmp`; writeFileSync(t, text, { mode: 0o600 }); renameSync(t, file); };
 const unit = (id: string) => `draw-change-${id}`;
 /** Where a job runs: a systemd unit of its own, or a detached process where systemd is absent (macOS, containers). */
 const SYSTEMD = (process.env.DRAW_CHANGE_RUNNER ?? (process.platform === "linux" && process.env.XDG_RUNTIME_DIR && Bun.which("systemd-run") ? "systemd" : "process")) === "systemd";
 function active(id: string): boolean {
-  if (SYSTEMD) return Bun.spawnSync(["systemctl", "--user", "is-active", "--quiet", unit(id)]).exitCode === 0;
-  try { process.kill(Number(readFileSync(join(RUNS, id, "pid"), "utf8")), 0); return true; } catch { return false; }
+  const pid = join(RUNS, id, "pid");
+  // A pid file means that the job runs as a process.
+  if (existsSync(pid)) { try { process.kill(Number(readFileSync(pid, "utf8")), 0); return true; } catch { return false; } }
+  return SYSTEMD && Bun.spawnSync(["systemctl", "--user", "is-active", "--quiet", unit(id)]).exitCode === 0;
 }
 
 /** The whole job, without storage. */
@@ -95,30 +101,37 @@ export async function start(o: { target: string; range?: string; plan?: string; 
   const plan = o.plan?.trim() ? readPlan(o.plan.trim(), target, o.local) : undefined;
   const id = new Bun.CryptoHasher("sha256").update(JSON.stringify([target.repo, target.base, target.head, plan ?? "", PROMPT, MODEL, EFFORT])).digest("hex").slice(0, 12);
   const dir = join(RUNS, id);
-  if (existsSync(join(dir, "meta.json"))) { const s = read(id); if (s.state !== "failed" || Date.now() - statSync(join(dir, "meta.json")).mtimeMs < RETRY_MS) return id; }
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (existsSync(join(dir, "meta.json"))) {
+    const s = read(id);
+    if (s.state !== "failed" || Date.now() - statSync(join(dir, "meta.json")).mtimeMs < RETRY_MS) return id;
+    rmSync(dir, { recursive: true, force: true });
+  } else if (existsSync(dir) && Date.now() - statSync(dir).mtimeMs > 60_000) rmSync(dir, { recursive: true, force: true }); // a start that broke off
+  mkdirSync(RUNS, { recursive: true, mode: 0o700 });
   chmodSync(STATE, 0o700);
+  // The folder is the claim on the id: of two callers at the same moment, one starts the job and the other joins it.
+  try { mkdirSync(dir, { mode: 0o700 }); } catch { return id; }
   if (plan) save(join(dir, "plan.txt"), plan);
   save(join(dir, "meta.json"), JSON.stringify({ id, target, started: Date.now(), plan: !!plan, notify: !!o.notify } satisfies Meta));
   // A unit of its own, so a restart of the caller (an MCP gateway, a terminal) does not stop the job.
   const job = [process.execPath, join(import.meta.dir, "cli.ts"), "job", id];
-  if (!SYSTEMD) {
-    const child = Bun.spawn(["nice", "-n", "10", ...job], { detached: true, stdin: "ignore", stdout: Bun.file(join(dir, "log")), stderr: "ignore" });
+  const detach = () => {
+    const child = Bun.spawn(["nice", "-n", "10", ...job], { cwd: HERE, detached: true, stdin: "ignore", stdout: Bun.file(join(dir, "log")), stderr: "ignore" });
     save(join(dir, "pid"), String(child.pid));
     child.unref();
-    return id;
-  }
+  };
+  if (!SYSTEMD) { detach(); return id; }
   const env = Object.entries(process.env).filter(([k]) => k.startsWith("DRAW_CHANGE_") || k === "ANTHROPIC_API_KEY" || k === "PATH").map(([k]) => `--setenv=${k}`); // the name alone: systemd-run copies the value, and no value is in a command line
-  const p = Bun.spawnSync(["systemd-run", "--user", "--quiet", "--collect", `--unit=${unit(id)}`, "-p", "MemoryMax=1G", "-p", "Nice=10", "-p", "RuntimeMaxSec=1500", ...env,
+  const p = Bun.spawnSync(["systemd-run", "--user", "--quiet", "--collect", `--unit=${unit(id)}`, "-p", "MemoryMax=1G", "-p", "Nice=10", "-p", `RuntimeMaxSec=${MAX_S}`, `--working-directory=${HERE}`, ...env,
     ...job], { stderr: "pipe" });
-  if (p.exitCode !== 0 && !active(id)) { save(join(dir, "error"), "the job could not start"); }
+  // systemd is there but refuses (no user session, a container): run the job as a process.
+  if (p.exitCode !== 0 && !active(id)) detach();
   return id;
 }
 
 export function read(id: string): State {
   const dir = join(RUNS, id);
-  if (!/^[0-9a-f]{12}$/.test(id) || !existsSync(join(dir, "meta.json"))) throw new UserError(`no guide '${id}'`);
+  if (!/^[0-9a-f]{12}$/.test(id) || !existsSync(dir)) throw new UserError(`no guide '${id}'`);
+  if (!existsSync(join(dir, "meta.json"))) return { state: "running", id, seconds: 0 }; // another caller starts it at this moment
   const look = (): State | null => {
     if (existsSync(join(dir, "result.json"))) return { state: "done", id, result: JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) };
     if (existsSync(join(dir, "error"))) return { state: "failed", id, error: readFileSync(join(dir, "error"), "utf8") };
@@ -126,7 +139,8 @@ export function read(id: string): State {
   };
   const meta: Meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
   // Look again after the unit check: the job can finish between the two.
-  return look() ?? (active(id) || Date.now() - meta.started < 5000 ? { state: "running", id, seconds: Math.round((Date.now() - meta.started) / 1000) } : (look() ?? { state: "failed", id, error: "the job stopped without a result" }));
+  // The time limit also covers a process id that another program got after a restart.
+  return look() ?? (Date.now() - meta.started < 5000 || (active(id) && Date.now() - meta.started < (MAX_S + 60) * 1000) ? { state: "running", id, seconds: Math.round((Date.now() - meta.started) / 1000) } : (look() ?? { state: "failed", id, error: "the job stopped without a result" }));
 }
 
 export async function wait(id: string, seconds: number): Promise<State> {

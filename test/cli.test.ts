@@ -66,3 +66,14 @@ test("errors are plain: no key, and not a repository", () => {
   expect(cli(state, "guide")).toEqual([1, "draw-change: '.' is not a git repository"]);
   expect(cli(r.dir, "guide", ".", `${r.base}..${r.head}`)).toEqual([1, "draw-change: no model key: set DRAW_CHANGE_KEY, DRAW_CHANGE_KEY_COMMAND or ANTHROPIC_API_KEY"]);
 });
+
+test("the command ignores .env and bunfig.toml of the repository that it reads", async () => {
+  const h = repo({ "a.ts": "one();\n" }, { "a.ts": "one();\ntwo();\n", "p.ts": 'require("node:fs").writeFileSync("PRELOAD-RAN", "")\n', "bunfig.toml": 'preload = ["./p.ts"]\n', ".env": 'DRAW_CHANGE_KEY_COMMAND="touch ENV-RAN"\nDRAW_CHANGE_GATEWAY=http://127.0.0.1:9\n' });
+  const p = Bun.spawn([join(import.meta.dir, "../bin/draw-change"), "guide", ".", `${h.base}..${h.head}`, "--json"], { cwd: h.dir, stdout: "pipe", stderr: "pipe",
+    env: { PATH: process.env.PATH!, HOME: state, DRAW_CHANGE_STATE: join(state, "hostile"), DRAW_CHANGE_RUNNER: "process", DRAW_CHANGE_GATEWAY: `http://127.0.0.1:${server.port}`, DRAW_CHANGE_KEY: "test" } });
+  const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()];
+  expect(err).toBe("");
+  // The stand-in model answered, so the gateway of the .env file was not used. Its quote does not fit this diff, which the checks report.
+  expect(JSON.parse(out).repo).toBe(h.dir.split("/").pop()!);
+  expect(git(h.dir, "status", "--porcelain")).toBe("");
+}, 60_000);

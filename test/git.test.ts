@@ -96,3 +96,11 @@ test("a plan file outside the allowed folders is refused for the tool and read f
   expect(() => readPlan(out, r)).toThrow("not in the change");
   expect(readPlan(out, r, true)).toBe("the plan");
 });
+
+test("the command line reads a repository outside the allowed folders; the tool does not", async () => {
+  const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
+  const out = mkdtempSync(join(realpathSync("/var/tmp"), "draw-any-"));
+  git(out, "clone", "-q", r.dir, "copy");
+  expect((await resolveTarget(join(out, "copy"), `${r.base}..${r.head}`, true)).head).toBe(r.head);
+  expect(resolveTarget(join(out, "copy"), `${r.base}..${r.head}`)).rejects.toThrow("outside the allowed folders");
+});

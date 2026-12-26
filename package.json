@@ -4,9 +4,9 @@
   "description": "Reading guide and checked pictures for a code change: where to look first, and what is new, changed or removed.",
   "private": true,
   "type": "module",
-  "bin": { "draw-change": "src/cli.ts" },
+  "bin": { "draw-change": "bin/draw-change" },
   "exports": { ".": "./src/index.ts" },
-  "files": ["src", "prompt.md", "vendor-archify.sh", "deploy", "README.md"],
+  "files": ["bin", "src", "prompt.md", "vendor-archify.sh", "deploy", "README.md"],
   "scripts": {
     "setup": "./vendor-archify.sh",
     "test": "bun test",

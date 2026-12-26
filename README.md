@@ -34,6 +34,8 @@ bun link             # puts the draw-change command on the PATH
 export ANTHROPIC_API_KEY=...    # or the gateway settings below
 ```
 
+Always start the program as `draw-change` (`bin/draw-change`). Bun reads `.env` and `bunfig.toml` from the folder that it starts in, and the command starts Bun in its own folder. `bun src/cli.ts` inside a repository that someone else made would load the files of that repository.
+
 `bun run setup` deletes the Archify code that posts to pull requests. This program cannot post anywhere.
 
 ## Use it
@@ -103,6 +105,8 @@ A host that runs draw-change can read work from a machine that does not. The cli
 git push -f ssh-host:.cache/draw-change/snapshots/myrepo.git HEAD:refs/review/head main:refs/review/base
 ssh ssh-host draw-change guide myrepo
 ```
+
+A snapshot name wins over a folder of the same name. For the folder, write `./myrepo`.
 
 Create the bare repository on the host first: `git init --bare ~/.cache/draw-change/snapshots/myrepo.git`.
 

@@ -12,9 +12,10 @@ type Data = Pick<DrawnPicture, "title" | "boxes" | "arrows">;
 interface Source { path: string; line?: number }
 
 /** Checked picture data to Archify's architecture JSON. No model call. `grouped` draws groups as frames; else the name goes under the part. */
-export function toArchify(p: Data, o: Range & { url: string; web: boolean; files: Pick<ChangedFile, "path" | "status">[]; grouped: boolean }) {
+export function toArchify(p: Data, o: Range & { url: string; web: boolean; files: Pick<ChangedFile, "path" | "status" | "old">[]; grouped: boolean }) {
   const id = new Map(p.boxes.map((b, i) => [b.id, `n${i}`]));
   const status = new Map(o.files.map((f) => [f.path, f.status]));
+  const old = new Map(o.files.map((f) => [f.path, f.old]));
   const text = (s: string) => s.replace(/\s+/g, " ").trim() || "unnamed";
   // Archify reads a removed element at the base commit and every other one at the head. It accepts 3 sources; the page lists all files.
   const sources = (files: string[], removed: boolean): Source[] => files.filter((f) => (status.get(f) === "D") === removed && f.length <= 240).slice(0, 3).map((path) => ({ path }));
@@ -38,7 +39,8 @@ export function toArchify(p: Data, o: Range & { url: string; web: boolean; files
       const [path, line] = split(a.where);
       return { id: `e${i}`, from: id.get(a.from)!, to: id.get(a.to)!, label: `${text(a.label)}${a.failed ? " - CHECK FAILED" : ""}`, change: MARK[a.change],
         // A failed arrow can cite a line that does not exist.
-        ...(a.failed || !line ? {} : { citations: [{ path, line }] }) };
+        // Archify reads a removed line at the base commit, where a renamed file has its old name.
+        ...(a.failed || !line ? {} : { citations: [{ path: a.change === "removed" ? (old.get(path) ?? path) : path, line }] }) };
     }),
   };
 }
@@ -46,7 +48,7 @@ export function toArchify(p: Data, o: Range & { url: string; web: boolean; files
 export type Drawing = { light: string; dark: string } | { error: string };
 
 /** Draw one picture. Returns the two SVG texts, or the reason why Archify refused. */
-export async function drawArchify(p: Data, range: Range, repo: string, url: string | undefined, files: Pick<ChangedFile, "path" | "status">[]): Promise<Drawing> {
+export async function drawArchify(p: Data, range: Range, repo: string, url: string | undefined, files: Pick<ChangedFile, "path" | "status" | "old">[]): Promise<Drawing> {
   if (!NODE) return { error: "Node.js is not installed" };
   if (!existsSync(VENDOR)) return { error: "Archify is not installed; run `bun run setup`" };
   if (p.arrows.some((a) => a.from === a.to)) return { error: "a part has an arrow to itself" };

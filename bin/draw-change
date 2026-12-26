@@ -1,0 +1,12 @@
+#!/bin/sh
+# Bun reads .env and bunfig.toml from the folder that it starts in. Start it in the folder of this program,
+# never in a repository that someone else made. The program then goes back to the folder of the caller.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+DRAW_CHANGE_CWD=$PWD
+export DRAW_CHANGE_CWD
+cd "$root" && exec bun src/cli.ts "$@"
