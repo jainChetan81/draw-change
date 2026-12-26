@@ -38,6 +38,15 @@ test("a removed line in a renamed file is cited by the old name, where the base 
   expect(j.connections[0]!.citations).toEqual([{ path: "hub/before.ts", line: 4 }]);
 });
 
+test("a picture with no room for texts gets the number of each arrow, and the page says so", () => {
+  const j = toArchify(data, { ...opts, numbered: true });
+  expect(j.connections.map((c) => c.label)).toEqual(["1", "2", "3 FAILED"]);
+  const html = toHtml(guide([{ ...data, mermaid: toMermaid(data), archify: { svg: "0123456789ab-0", numbered: true } }]));
+  expect(html).toContain("Each arrow shows its number in the list below.");
+  expect(html).toContain('<details class="fold" open>');
+  expect(html.match(/<ol><li>Part a b → Part n: sends/)).not.toBeNull();
+});
+
 test("the real renderer accepts it, with a GitHub link and with a local repository", async () => {
   for (const d of await Promise.all([drawArchify(data, range, "me/demo", "https://github.com/me/demo/pull/1", files), drawArchify(data, range, "my repo", undefined, files)])) {
     if ("error" in d) throw new Error(d.error);

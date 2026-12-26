@@ -91,7 +91,7 @@ export async function paint(r: Result, target: Target): Promise<void> {
     if ("error" in d) { p.archify = d; return; }
     const svg = `${r.id}-${i}`;
     for (const mode of ["light", "dark"] as const) save(join(PAGES, `${svg}-${mode}.svg`), d[mode]);
-    p.archify = { svg };
+    p.archify = { svg, ...(d.numbered ? { numbered: true } : {}) };
   }));
   save(join(PAGES, `${r.id}.html`), toHtml(r));
 }

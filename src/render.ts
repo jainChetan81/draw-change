@@ -9,7 +9,7 @@ export interface DrawnPicture {
   arrows: { from: string; to: string; label: string; change: Mark; where: string; failed: boolean }[];
   mermaid: string;
   error?: string; // the Mermaid parser refused the text
-  archify?: { svg: string } | { error: string }; // file name start of the light and dark SVG, or why Archify refused
+  archify?: { svg: string; numbered?: boolean } | { error: string }; // file name start of the light and dark SVG (numbered: the arrows show numbers), or why Archify refused
 }
 type Mark = Picture["boxes"][number]["change"];
 
@@ -121,7 +121,7 @@ function parts(r: Result, p: DrawnPicture): string {
   const mark = (x: { change: Mark; failed: boolean }) => `${WORD[x.change] || "not changed"}${x.failed ? ", CHECK FAILED" : ""}`;
   const name = new Map(p.boxes.map((b) => [b.id, b.label]));
   const cite = (w: string, removed: boolean) => { const u = link(r, w, removed); return `<code>${u ? `<a href="${esc(u)}">${esc(w)}</a>` : esc(w)}</code>`; };
-  return `<details class="fold"><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ul>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where, a.change === "removed")}</li>`).join("")}</ul></details>`;
+  return `${p.archify && "numbered" in p.archify && p.archify.numbered ? `<p class="note">This picture has no room for the arrow texts. Each arrow shows its number in the list below.</p>` : ""}<details class="fold"${p.archify && "numbered" in p.archify && p.archify.numbered ? " open" : ""}><summary>All parts, files and arrows</summary><ul>${p.boxes.map((b) => `<li>${esc(b.label)} (${mark(b)})${b.group.trim() ? `, in ${esc(b.group)}` : ""}${b.files.length ? `: <code>${b.files.map(esc).join("</code>, <code>")}</code>` : ""}</li>`).join("")}</ul><ol>${p.arrows.map((a) => `<li>${esc(name.get(a.from) ?? a.from)} → ${esc(name.get(a.to) ?? a.to)}: ${esc(a.label)} (${mark(a)}) ${cite(a.where, a.change === "removed")}</li>`).join("")}</ol></details>`;
 }
 
 /** For a page in one file: gives the data URI of a stored picture file. The page then has no script, and Mermaid stays as text. */
