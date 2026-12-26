@@ -1,0 +1,17 @@
+[Unit]
+Description=draw-change: reading guide pages on the tailnet address
+Documentation=file://%h/Documentation/20-ai/draw-change.md
+
+StartLimitIntervalSec=0
+
+[Service]
+Environment=DRAW_CHANGE_BIND=127.0.0.1
+ExecStart=%h/.local/bin/draw-change serve
+Restart=on-failure
+RestartSec=10
+Nice=5
+MemoryMax=256M
+UMask=0077
+
+[Install]
+WantedBy=default.target

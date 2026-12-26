@@ -1,0 +1,81 @@
+import { expect, test } from "bun:test";
+import { symlinkSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { Diff, git, kindOf, mask, resolveTarget, sizeOf } from "../src/git.ts";
+import { pick, type Pr } from "../src/watch.ts";
+import { repo } from "./helpers.ts";
+
+test("kinds", () => {
+  const kinds = { "src/a.ts": "code", "src/a.test.ts": "test", "tests/x.py": "test", "README.md": "docs", "bun.lock": "generated", "a/Generated.swift": "generated", "x.png": "binary", "drizzle/meta/0010_snapshot.json": "generated", ".env": "private", "app/.env.local": "private", ".env.example": "code", "certs/tls.key": "private" };
+  for (const [p, k] of Object.entries(kinds)) expect([p, kindOf(p)]).toEqual([p, k as never]);
+});
+
+test("size: tests, docs and lock files do not make a change big", () => {
+  const f = (path: string, added: number) => ({ path, added, deleted: 0, kind: kindOf(path) });
+  expect(sizeOf([f("src/a.ts", 400), f("bun.lock", 9000), f("tests/a.ts", 5000)]).big).toBe(false);
+  expect(sizeOf([f("src/a.ts", 401)]).big).toBe(true);
+  const spread = Array.from({ length: 11 }, (_, i) => f(`${["a", "b", "c"][i % 3]}/${i}.ts`, 1));
+  expect(sizeOf(spread).big).toBe(true);
+  expect(sizeOf(spread.slice(1)).big).toBe(false);
+  expect(sizeOf(spread.map((x) => ({ ...x, path: `src/${x.path}` }))).big).toBe(false);
+});
+
+test("diff: line numbers, renames, spaces in names, binary and private files", () => {
+  const body = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
+  const d = new Diff(repo(
+    { "a b.ts": "one\ntwo\n", "old.ts": body, "bin.dat": new Uint8Array([0, 1, 2]) },
+    { "a b.ts": "one\n++three\ntwo\n", "old.ts": null, "new.ts": `${body}\nmore`, "bin.dat": new Uint8Array([0, 9, 2]), ".env": "KEY=topsecretvalue\n" }));
+  expect(d.byPath.get("new.ts")).toMatchObject({ status: "R", old: "old.ts", added: 2 });
+  expect([...d.added.get("a b.ts")!]).toEqual([2]);
+  expect(d.text.get("a b.ts")).toContain("2 +++three");
+  expect(d.byPath.get("bin.dat")!.kind).toBe("binary");
+  expect(d.forModel().text).not.toContain("topsecretvalue");
+});
+
+test("a huge file is cut and named", () => {
+  const d = new Diff(repo({}, { "big.ts": "const someValue = 12345;\n".repeat(20_000), "small.ts": "x\n" }));
+  const m = d.forModel();
+  expect(m.text.length).toBeLessThan(90_000);
+  expect(m.unread).toEqual(["big.ts (first part only)"]);
+  expect(m.text).toContain("small.ts");
+});
+
+test("targets: ranges work, options and foreign paths are refused", async () => {
+  const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
+  expect(await resolveTarget(r.dir, "HEAD~1..HEAD")).toMatchObject({ base: r.base, head: r.head, title: "head" });
+  expect(await resolveTarget(r.dir, "HEAD~1")).toMatchObject({ base: r.base, head: r.head });
+  for (const [t, g] of [[r.dir, "--output=/tmp/x..HEAD"], [r.dir, "nope..HEAD"], ["/etc", undefined], ["no-such-snapshot", undefined]] as const)
+    expect(resolveTarget(t, g)).rejects.toThrow();
+});
+
+test("watcher: only new, open and big pull requests", () => {
+  const pr = (o: Partial<Pr>, lines = 900): Pr => ({ url: "u", createdAt: "2026-12-24T10:00:00Z", state: "OPEN", changedFiles: 1, files: { nodes: [{ path: "a.ts", additions: lines, deletions: 0 }] }, ...o });
+  const since = "2026-12-24T09:00:00Z";
+  expect(pick([pr({}), pr({}, 20), pr({ state: "MERGED" }), pr({ createdAt: since }), pr({ files: null })], since)).toHaveLength(1);
+});
+
+test("plain passwords in code are hidden from the model", () => {
+  expect(mask('const dbPassword = "hunter2hunter2";')).toBe('const dbPassword = "{{pii:hidden}}";');
+  expect(mask(`{"api_key": 'abc123def456'}`)).toBe(`{"api_key": '{{pii:hidden}}'}`);
+  for (const s of ['const token = readToken("x");', 'password: "too short"', "tokenKind = other"]) expect(mask(s)).toBe(s);
+});
+
+test("a private file that is renamed stays private", () => {
+  const env = Array.from({ length: 12 }, (_, i) => `NAME_${i}=value${i}`).join("\n");
+  const d = new Diff(repo({ ".env": env }, { ".env": null, "env.bak": `${env}\nmore=1` }));
+  expect(d.byPath.get("env.bak")).toMatchObject({ status: "R", old: ".env", kind: "private" });
+  expect(d.forModel().text).toBe("");
+});
+
+test("diff blocks stay with their file: links, and content that looks like a diff header", () => {
+  const r = repo({ "a.ts": "one\n", "b.ts": "b\n", "c.ts": "c\n" }, { "b.ts": "b\nfoo\rdiff --git a/x b/x\n", "c.ts": "c\nlast\n" });
+  unlinkSync(join(r.dir, "a.ts"));
+  symlinkSync("b.ts", join(r.dir, "a.ts"));
+  git(r.dir, "add", "-A");
+  git(r.dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link");
+  const d = new Diff({ ...r, head: git(r.dir, "rev-parse", "HEAD").trim() });
+  expect(d.text.get("a.ts")).toContain("+b.ts");
+  expect(d.text.get("b.ts")).toContain("foo");
+  expect(d.text.get("c.ts")).toContain("2 +last");
+  expect([...d.added.get("c.ts")!]).toEqual([2]);
+});

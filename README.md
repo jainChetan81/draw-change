@@ -1,0 +1,180 @@
+# draw-change
+
+`draw-change` makes a reading guide for a code change. The guide tells a reviewer where to look first and shows what is new, changed or removed.
+
+The guide is a map. It does not say that the change is correct.
+
+A guide has these parts:
+
+- A short summary and up to 5 places to look first, each with `path:line`.
+- For a big change, 1 to 6 pictures. Archify draws them for the page. Mermaid is the text version.
+- A list of the changed files that no picture shows, with a reason.
+- With a plan or spec: what the plan has and the diff lacks, and the reverse.
+
+A model writes the guide. The program then checks each mark and each cited line against git. A check that still fails after one repair is shown as `CHECK FAILED`.
+
+## Requirements
+
+| Tool | Needed for |
+| --- | --- |
+| [Bun](https://bun.sh) 1.2 or later, and git | Everything |
+| A model endpoint with the Anthropic Messages API | Everything. The Anthropic API, or a gateway such as 9Router or LiteLLM. |
+| Node.js 20 or later | Archify pictures. Without it, the page shows Mermaid. |
+| `gh`, logged in | Pull request links and the watcher |
+| systemd | Optional. Without it, a job runs as a detached process. |
+
+## Install
+
+```bash
+git clone <this repository> draw-change
+cd draw-change
+bun install
+bun run setup        # fetches Archify v3.4.0 at a pinned commit into vendor/
+bun link             # puts the draw-change command on the PATH
+export ANTHROPIC_API_KEY=...    # or the gateway settings below
+```
+
+`bun run setup` deletes the Archify code that posts to pull requests. This program cannot post anywhere.
+
+## Use it
+
+### 1. Command line, in any repository
+
+```bash
+draw-change guide                         # this branch against the default branch, with work that is not committed
+draw-change guide . main                  # against another base
+draw-change guide . v1.2..v1.3            # a fixed range
+draw-change guide ~/code/app main --plan docs/plan.md
+draw-change guide owner/repo#12           # a GitHub pull request; also the full link
+draw-change guide --html guide.html       # also write the page as one file
+draw-change guide --json                  # the data, for another program
+```
+
+The command prints Markdown. It changes no file, branch or index of the repository. For work that is not committed, it writes one unreferenced commit object.
+
+`--html` writes one file with the pictures inside. The file runs no script and needs no server. Send it, attach it, or open it from disk.
+
+### 2. Tool for agents (MCP)
+
+`draw-change mcp` is a stdio MCP server with one tool, `guide`. Add it to any MCP client:
+
+```json
+{
+  "mcpServers": {
+    "draw-change": {
+      "command": "draw-change",
+      "args": ["mcp"],
+      "env": { "ANTHROPIC_API_KEY": "..." }
+    }
+  }
+}
+```
+
+The tool reads only paths below `DRAW_CHANGE_ROOTS`. An agent sends a path, a pull request or a snapshot name, never a diff.
+
+### 3. Pages for a team or for other machines
+
+```bash
+DRAW_CHANGE_BIND=0.0.0.0 DRAW_CHANGE_PAGE_URL=http://myhost:8791 draw-change serve
+```
+
+Each guide then has a page at `<page URL>/<id>.html`. There is no login and no list: a page needs its id. Bind it to a private network only.
+
+### 4. Automatic guide for each new big pull request
+
+`draw-change watch` makes one pass: it asks GitHub for the newest pull requests of the logged-in `gh` user and starts a guide for each new big one. Run it from a timer. `deploy/` has systemd units and a launcher as examples. Set `DRAW_CHANGE_NOTIFY` to get a message when a guide is ready.
+
+### 5. Library
+
+```ts
+import { build, toMarkdown, resolveTarget } from "draw-change";
+
+const guide = await build(await resolveTarget("/path/to/repo", "main..HEAD", true), undefined);
+console.log(toMarkdown(guide));
+```
+
+`build` uses no storage. `start`, `wait` and `read` use the job store and give a page.
+
+### 6. Send work from another machine
+
+A host that runs draw-change can read work from a machine that does not. The client pushes two refs with git; no agent carries the code.
+
+```bash
+git push -f ssh-host:.cache/draw-change/snapshots/myrepo.git HEAD:refs/review/head main:refs/review/base
+ssh ssh-host draw-change guide myrepo
+```
+
+Create the bare repository on the host first: `git init --bare ~/.cache/draw-change/snapshots/myrepo.git`.
+
+### 7. CI
+
+Untested.
+
+```bash
+draw-change guide . "origin/$BASE_BRANCH" --html guide.html >> "$GITHUB_STEP_SUMMARY"
+```
+
+Keep `guide.html` as a build artifact. The program never comments on the pull request.
+
+## Settings
+
+All settings are environment variables. None is required with `ANTHROPIC_API_KEY`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DRAW_CHANGE_GATEWAY` | `https://api.anthropic.com/v1` | Base URL of the Messages API |
+| `DRAW_CHANGE_KEY` | `ANTHROPIC_API_KEY` | The key |
+| `DRAW_CHANGE_KEY_COMMAND` | none | A command that prints the key. It wins over `ANTHROPIC_API_KEY`. |
+| `DRAW_CHANGE_MODEL` | `claude-sonnet-5-6` | Model name |
+| `DRAW_CHANGE_EFFORT` | `medium` | Effort level |
+| `DRAW_CHANGE_STATE` | `~/.local/state/draw-change` | Guides and pages. Deleted 30 days after the last use by `draw-change watch`. |
+| `DRAW_CHANGE_PAGE_URL` | `http://127.0.0.1:8791` | The address that readers open |
+| `DRAW_CHANGE_BIND`, `DRAW_CHANGE_PORT` | `127.0.0.1`, `8791` | Where `serve` listens |
+| `DRAW_CHANGE_ROOTS` | home folder and `/tmp` | Folders that the MCP tool can read, with `:` between them |
+| `DRAW_CHANGE_SNAPSHOTS` | `~/.cache/draw-change/snapshots` | Pushed snapshots |
+| `DRAW_CHANGE_CLONES` | `~/.cache/draw-change/repos` | Clones for pull requests |
+| `DRAW_CHANGE_RUNNER` | `systemd` on Linux with systemd, else `process` | How a job runs |
+| `DRAW_CHANGE_NOTIFY` | none | A program that gets 4 arguments: project, summary, body, link |
+| `DRAW_CHANGE_NODE` | `node` on the PATH | Node.js for Archify |
+
+The prompt is `prompt.md`. The size limits are in `src/config.ts`.
+
+## What the program checks
+
+- A part marked "new" has only new files. A removed part has only deleted files.
+- A "new" arrow cites an added line that did not exist before. A "removed" arrow cites a deleted line.
+- Each cited file and line exists, holds the quoted text, and belongs to one of the two parts.
+- Each changed code file is in a picture or in the list of files that are left out.
+- The Mermaid parser accepts the text. Archify checks each cited line again.
+
+The checks do not prove that an arrow label is true.
+
+## Privacy
+
+- The diff goes to the model endpoint and nowhere else. Nothing is posted to a pull request or a chat.
+- `.env`, key and credential files are never sent. Quoted passwords in other files are masked.
+- Logs hold sizes, times and error names. They never hold the diff, the answer or a key.
+- Archify runs in a process of its own with no token, no `gh` and a temporary home folder.
+
+## Verify an installation
+
+```bash
+bun run typecheck
+bun test                     # about 20 s; uses a stand-in for the model
+draw-change guide --html /tmp/guide.html     # one real guide; open the file
+```
+
+`test/cli.test.ts` runs the whole program as a person does: command line, job, pictures and the one-file page.
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `src/git.ts` | Targets, diff, file kinds, size |
+| `src/model.ts`, `prompt.md` | The model call |
+| `src/check.ts` | The checks against git |
+| `src/render.ts`, `src/archify.ts` | Markdown, page, Mermaid and Archify from the same picture data |
+| `src/job.ts` | Job store, runner, clean-up |
+| `src/cli.ts`, `src/mcp.ts`, `src/serve.ts`, `src/watch.ts`, `src/index.ts` | The ways in |
+| `vendor-archify.sh` | Fetches the pinned Archify. `vendor/` is not in git. |
+| `deploy/` | Example launcher, systemd units and notify-hub adapter |

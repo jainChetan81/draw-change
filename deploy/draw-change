@@ -1,0 +1,14 @@
+#!/bin/bash
+# Launcher for one host. Copy it to ~/.local/bin/draw-change and set the values for that host.
+# MCPHub and SSH start this with a small environment: systemd-run needs the runtime folder, and gh is in linuxbrew.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export PATH="$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin"
+# The model gateway of this host, and the program that prints its key.
+export DRAW_CHANGE_GATEWAY="${DRAW_CHANGE_GATEWAY:-http://127.0.0.1:20128/v1}"
+export DRAW_CHANGE_KEY_COMMAND="${DRAW_CHANGE_KEY_COMMAND:-$HOME/.local/bin/9router-token}"
+# The address that readers open. The page service binds to DRAW_CHANGE_BIND (see draw-change.service).
+export DRAW_CHANGE_PAGE_URL="${DRAW_CHANGE_PAGE_URL:-http://myhost.example:8791}"
+# Snapshots that clients push. The pr-review server uses the same folder, so one push serves both.
+export DRAW_CHANGE_SNAPSHOTS="${DRAW_CHANGE_SNAPSHOTS:-$HOME/.cache/pr-review/repos}"
+export DRAW_CHANGE_NOTIFY="${DRAW_CHANGE_NOTIFY:-$HOME/Code/draw-change/deploy/notify-hub.sh}"
+exec bun "$HOME/Code/draw-change/src/cli.ts" "$@"
