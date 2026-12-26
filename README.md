@@ -166,7 +166,7 @@ The checks do not prove that an arrow label is true.
 
 ```bash
 bun run typecheck
-bun test                     # about 20 s; uses a stand-in for the model
+bun test                     # about 10 s; uses a stand-in for the model
 draw-change guide --html /tmp/guide.html     # one real guide; open the file
 ```
 
