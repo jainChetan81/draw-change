@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATE } from "./config.ts";
-import { prune, start } from "./job.ts";
+import { prune, save, start } from "./job.ts";
 import { kindOf, sizeOf, UserError } from "./git.ts";
 
 const QUERY = `{viewer{pullRequests(first:20,orderBy:{field:CREATED_AT,direction:DESC}){nodes{url createdAt state changedFiles files(first:100){nodes{path additions deletions}}}}}}`;
@@ -27,7 +27,6 @@ export async function watch(): Promise<void> {
   }
   mkdirSync(STATE, { recursive: true, mode: 0o700 });
   const next = prs.reduce((m, x) => (x.createdAt > m ? x.createdAt : m), since);
-  writeFileSync(`${file}.tmp`, JSON.stringify({ since: next }));
-  renameSync(`${file}.tmp`, file);
+  save(file, JSON.stringify({ since: next }));
   prune();
 }

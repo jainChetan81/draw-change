@@ -34,10 +34,10 @@ const GENERATED = /(^|\/)(dist|build|vendor|node_modules|generated|__generated__
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|pdf|woff2?|ttf|otf|zip|gz|mp[34]|mov|wasm|sqlite|db)$/i;
 const PRIVATE = /(^|\/)secrets?\/|(^|\/)\.docker\/config\.json$|(^|\/)\.aws\/[^/]+$|(^|\/)(\.env([-_.][^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|[^/]*\.env|env\.[^/]*|\.envrc|[^/]*service[-_]?account[^/]*\.json|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(token|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?|tokens(\.(txt|env|csv))?)$/i;
 
-export function kindOf(path: string, binary = false): Kind {
+export function kindOf(path: string): Kind {
   // Source code that is named after secrets (credentials.ts) is code. Data files with such names are private.
   if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|vue|svelte|py|rs|go|java|kt|scala|swift|dart|ex|exs|rb|php|cs|c|cc|cpp|h|proto|graphql|sql)$/i.test(path)) return "private";
-  if (binary || BINARY.test(path)) return "binary";
+  if (BINARY.test(path)) return "binary";
   if (LOCK.test(path) || GENERATED.test(path)) return "generated";
   if (/(^|\/)(tests?|__tests__|e2e|spec|fixtures|[^/]*Tests)\/|\.(test|spec)\.[^/]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/.test(path)) return "test";
   if (/\.(md|mdx|txt|rst|svg)$/i.test(path) || /(^|\/)(docs?|LICENSE[^/]*)(\/|$)/.test(path)) return "docs";
@@ -267,9 +267,8 @@ function defaultBranch(dir: string): string {
   }
   throw new UserError("no default branch found; give a range such as main..HEAD");
 }
-const subjects = (r: Range) => git(r.dir, "log", "--no-merges", "--format=%s", "-n", "60", `${r.base}..${r.head}`).trim();
+export const subjects = (r: Range) => git(r.dir, "log", "--no-merges", "--format=%s", "-n", "60", `${r.base}..${r.head}`).trim();
 const subject = (r: Range) => { const s = subjects(r).split("\n").filter((x) => x !== "review-snapshot"); return s.length > 1 ? `${s.length} commits: ${s[0]}` : (s[0] || "uncommitted work"); };
-export { subjects };
 
 /** Plan text: inline, a path in the repository at head, or a Markdown or text file in the allowed folders (DRAW_CHANGE_ROOTS) of this host. */
 export function readPlan(plan: string, r: Range, local = false): string {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type Diff, type Kind, norm } from "./git.ts";
 
-export const Change = z.enum(["new", "changed", "removed", "same"]);
+const Change = z.enum(["new", "changed", "removed", "same"]);
 const Box = z.object({ id: z.string(), label: z.string(), group: z.string(), change: Change, files: z.array(z.string()) });
 const Arrow = z.object({ from: z.string(), to: z.string(), label: z.string(), change: Change, where: z.string(), quote: z.string() });
 export const Picture = z.object({ title: z.string(), boxes: z.array(Box), arrows: z.array(Arrow) });
@@ -16,7 +16,7 @@ export const Guide = z.object({
 export type Guide = z.infer<typeof Guide>;
 export type Picture = z.infer<typeof Picture>;
 
-export interface Problem { text: string; picture?: number; box?: string; arrow?: number; look?: number }
+export interface Problem { text: string; picture?: number; box?: string; arrow?: number }
 export interface Checked { guide: Guide; problems: Problem[]; left: Record<string, string[]> }
 
 const MAX_BOXES = 12;
@@ -58,7 +58,7 @@ export function check(input: Guide, diff: Diff, wantPictures: boolean): Checked 
     if (at !== null) { l.where = `${path}:${at}`; return; }
     const old = locate(diff.lines("base", byPath.get(path)?.old ?? path), line, l.quote);
     if (old !== null) l.where = `${path}:${old} (old file)`;
-    else problems.push({ look, text: `look_first ${look + 1}: '${l.where}' does not exist or does not hold the quoted text` });
+    else problems.push({ text: `look_first ${look + 1}: '${l.where}' does not exist or does not hold the quoted text` });
   });
 
   if (!wantPictures) { guide.pictures = []; guide.not_drawn = []; }
