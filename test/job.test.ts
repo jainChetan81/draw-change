@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { repo } from "./helpers.ts";
 
 const stream = (text: string, end = true) => new Response([
@@ -21,8 +21,10 @@ process.env.DRAW_CHANGE_GATEWAY = `http://127.0.0.1:${server.port}`;
 process.env.DRAW_CHANGE_KEY = "test";
 const { build } = await import("../src/job.ts");
 const { toHtml, toMarkdown } = await import("../src/render.ts");
-afterAll(() => server.stop(true));
-beforeEach(() => { seen = []; });
+// The second try comes 5 s after a failure. The tests count the tries; they do not wait.
+const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
+afterAll(() => { server.stop(true); sleep.mockRestore(); });
+beforeEach(() => { seen = []; sleep.mockClear(); });
 
 const small = repo({ "a.ts": "one();\n" }, { "a.ts": "one();\ntwo(<b>);\n" });
 const code = Array.from({ length: 500 }, (_, i) => `call${i}();`).join("\n");
@@ -85,21 +87,22 @@ test("model down: a clear error that never repeats the reply", async () => {
 test("a busy gateway gets one retry", async () => {
   replies = [new Response("", { status: 503 }), empty];
   expect((await build(target(small), undefined)).summary).toBe("It calls two().");
-}, 10_000);
+  expect(sleep.mock.calls).toEqual([[5000]]);
+});
 
 test("an answer that breaks off is asked again, then reported", async () => {
   replies = [stream('{"summary":"half', false)];
   const e = await build(target(small), undefined).catch((x) => String(x.message));
   expect(e).toBe("model unavailable: the answer broke off");
   expect(seen).toHaveLength(2);
-}, 10_000);
+});
 
 test("a wrong format is named in the second try", async () => {
   replies = [{ ...empty, unsure: "text" }, empty];
   expect((await build(target(small), undefined)).tokens.calls).toBe(2);
   expect(seen[0]).toContain("JSON Schema");
   expect(seen[1]).toContain("An earlier answer was refused: unsure");
-}, 10_000);
+});
 
 test("a repair that fails keeps the first answer and shows its failed checks", async () => {
   replies = [big("new"), new Response("", { status: 400 })];
