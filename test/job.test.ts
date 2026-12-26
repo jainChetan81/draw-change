@@ -62,6 +62,14 @@ test("a mark that stays wrong is shown as a failure, after one repair only", asy
   expect(md).toContain("Hub - new - CHECK FAILED");
 });
 
+test("an answer in a code fence, with the text [DONE] inside, is read whole", async () => {
+  const text = `\`\`\`json\n${JSON.stringify({ ...empty, summary: "It prints [DONE]." })}\n\`\`\`\n`;
+  replies = [new Response([{ type: "content_block_delta", delta: { type: "text_delta", text } }, { type: "message_delta", delta: { stop_reason: "end_turn" } }]
+    .map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n")];
+  const r = await build(target(small), undefined);
+  expect(r).toMatchObject({ summary: "It prints [DONE].", tokens: { calls: 1 } });
+});
+
 test("empty diff and binary-only diff stop before the model", async () => {
   expect(build(target({ ...small, base: small.head }), undefined)).rejects.toThrow("empty diff");
   expect(build(target(repo({}, { "a.png": new Uint8Array([0, 1]) })), undefined)).rejects.toThrow("no text to read");

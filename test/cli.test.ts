@@ -67,7 +67,7 @@ test("errors are plain: no key, and not a repository", () => {
 });
 
 test("the command ignores .env and bunfig.toml of the repository that it reads", async () => {
-  const h = repo({ "a.ts": "one();\n" }, { "a.ts": "one();\ntwo();\n", "p.ts": 'require("node:fs").writeFileSync("PRELOAD-RAN", "")\n', "bunfig.toml": 'preload = ["./p.ts"]\n', ".env": 'DRAW_CHANGE_KEY_COMMAND="touch ENV-RAN"\nDRAW_CHANGE_GATEWAY=http://127.0.0.1:9\n' });
+  const h = repo({ "a.ts": "one();\n" }, { "a.ts": "one();\ntwo();\n", "p.ts": 'require("node:fs").writeFileSync("PRELOAD-RAN", "")\n', "bunfig.toml": 'preload = ["./p.ts"]\n', ".env": 'DRAW_CHANGE_KEY_COMMAND="touch ENV-RAN"\nDRAW_CHANGE_GATEWAY=http://127.0.0.1:9\nDRAW_CHANGE_MODEL=from-the-env-file\n' });
   const p = Bun.spawn([join(import.meta.dir, "../bin/draw-change"), "guide", ".", `${h.base}..${h.head}`, "--json"], { cwd: h.dir, stdout: "pipe", stderr: "pipe",
     env: { PATH: process.env.PATH!, HOME: state, DRAW_CHANGE_STATE: join(state, "hostile"), DRAW_CHANGE_RUNNER: "process", DRAW_CHANGE_GATEWAY: `http://127.0.0.1:${server.port}`, DRAW_CHANGE_KEY_COMMAND: "bun -e 'console.log(1)'" } });
   const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()];
@@ -75,5 +75,7 @@ test("the command ignores .env and bunfig.toml of the repository that it reads",
   // The key command of the owner starts Bun as well: in the program folder, not in the repository.
   // The stand-in model answered, so the gateway of the .env file was not used. Its quote does not fit this diff, which the checks report.
   expect(JSON.parse(out).repo).toBe(h.dir.split("/").pop()!);
+  // The variables above win over a .env file in any case. The model name is only in the .env file, so it shows whether Bun read the file.
+  expect(JSON.parse(out).model).toBe("claude-sonnet-5-6");
   expect(git(h.dir, "status", "--porcelain")).toBe("");
 }, 60_000);
