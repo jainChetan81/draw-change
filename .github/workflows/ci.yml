@@ -1,0 +1,60 @@
+name: CI
+# Checks the code of this repository. It never draws a pull request of another repository.
+on:
+  # A pull request runs once for each commit: branch pushes start no second run.
+  # A change to only README.md or AGENTS.md starts no run: no check reads those files.
+  # prompt.md is not in the list, because src/model.ts loads it.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+    paths-ignore: ["README.md", "AGENTS.md"]
+  push:
+    branches: [main]
+    paths-ignore: ["README.md", "AGENTS.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer commit of a pull request cancels the older run, and so does a close.
+# Each push to main has its own group, so a fast series of merges leaves no commit unchecked.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUN_VERSION: 1.4.5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # One cache for the packages and the pinned Archify. A change to the lock file,
+      # the manifest or the vendor script misses the cache, so the install and the
+      # check of the pinned commit run again.
+      - id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules
+            vendor/archify
+          key: deps-${{ runner.os }}-${{ runner.arch }}-bun-${{ env.BUN_VERSION }}-${{ hashFiles('package.json', 'bun.lock', 'vendor-archify.sh') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: bun install --frozen-lockfile
+      # The tests draw with Archify (test/archify.test.ts, test/cli.test.ts).
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: bun run setup
+      # Save before the checks, so that a failed check does not lose the install.
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules
+            vendor/archify
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - run: bun run typecheck
+      # Archify runs in Node.js 20 or later. The runner image has it.
+      - run: node --version && bun run test
