@@ -4,6 +4,8 @@
 
 The guide is a map. It does not say that the change is correct.
 
+It runs only when a person or an agent asks. It has no timer and watches nothing.
+
 A guide has these parts:
 
 - A short summary and up to 5 places to look first, each with `path:line`.
@@ -20,7 +22,7 @@ A model writes the guide. The program then checks each mark and each cited line 
 | [Bun](https://bun.sh) 1.2 or later, and git | Everything |
 | A model endpoint with the Anthropic Messages API | Everything. The Anthropic API, or a gateway such as 9Router or LiteLLM. |
 | Node.js 20 or later | Archify pictures. Without it, the page shows Mermaid. |
-| `gh`, logged in | Pull request links and the watcher |
+| `gh`, logged in | Pull request links |
 | systemd | Optional. Without it, a job runs as a detached process. |
 
 ## Install
@@ -82,11 +84,7 @@ DRAW_CHANGE_BIND=0.0.0.0 DRAW_CHANGE_PAGE_URL=http://myhost:8791 draw-change ser
 
 Each guide then has a page at `<page URL>/<id>.html`. There is no login and no list: a page needs its id. Bind it to a private network only.
 
-### 4. Automatic guide for each new big pull request
-
-`draw-change watch` makes one pass: it asks GitHub for the newest pull requests of the logged-in `gh` user and starts a guide for each new big one. Run it from a timer. `deploy/` has systemd units and a launcher as examples. Set `DRAW_CHANGE_NOTIFY` to get a message when a guide is ready.
-
-### 5. Library
+### 4. Library
 
 ```ts
 import { build, toMarkdown, resolveTarget } from "draw-change";
@@ -97,7 +95,7 @@ console.log(toMarkdown(guide));
 
 `build` uses no storage. `start`, `wait` and `read` use the job store and give a page.
 
-### 6. Send work from another machine
+### 5. Send work from another machine
 
 A host that runs draw-change can read work from a machine that does not. The client pushes two refs with git; no agent carries the code.
 
@@ -110,7 +108,7 @@ A snapshot name wins over a folder of the same name. For the folder, write `./my
 
 Create the bare repository on the host first: `git init --bare ~/.cache/draw-change/snapshots/myrepo.git`.
 
-### 7. CI
+### 6. CI
 
 Untested.
 
@@ -131,14 +129,13 @@ All settings are environment variables. None is required with `ANTHROPIC_API_KEY
 | `DRAW_CHANGE_KEY_COMMAND` | none | A command that prints the key. It wins over `ANTHROPIC_API_KEY`. |
 | `DRAW_CHANGE_MODEL` | `claude-sonnet-5-6` | Model name |
 | `DRAW_CHANGE_EFFORT` | `medium` | Effort level |
-| `DRAW_CHANGE_STATE` | `~/.local/state/draw-change` | Guides and pages. Deleted 30 days after the last use by `draw-change watch`. |
+| `DRAW_CHANGE_STATE` | `~/.local/state/draw-change` | Guides and pages. Each new guide deletes the ones that nobody used for 30 days. |
 | `DRAW_CHANGE_PAGE_URL` | `http://127.0.0.1:8791` | The address that readers open |
 | `DRAW_CHANGE_BIND`, `DRAW_CHANGE_PORT` | `127.0.0.1`, `8791` | Where `serve` listens |
 | `DRAW_CHANGE_ROOTS` | home folder and `/tmp` | Folders that the MCP tool can read, with `:` between them |
 | `DRAW_CHANGE_SNAPSHOTS` | `~/.cache/draw-change/snapshots` | Pushed snapshots |
 | `DRAW_CHANGE_CLONES` | `~/.cache/draw-change/repos` | Clones for pull requests |
 | `DRAW_CHANGE_RUNNER` | `systemd` on Linux with systemd, else `process` | How a job runs |
-| `DRAW_CHANGE_NOTIFY` | none | A program that gets 4 arguments: project, summary, body, link |
 | `DRAW_CHANGE_NODE` | `node` on the PATH | Node.js for Archify |
 
 The prompt is `prompt.md`. The size limits are in `src/config.ts`.
@@ -181,6 +178,6 @@ draw-change guide --html /tmp/guide.html     # one real guide; open the file
 | `src/check.ts` | The checks against git |
 | `src/render.ts`, `src/archify.ts` | Markdown, page, Mermaid and Archify from the same picture data |
 | `src/job.ts` | Job store, runner, clean-up |
-| `src/cli.ts`, `src/mcp.ts`, `src/serve.ts`, `src/watch.ts`, `src/index.ts` | The ways in |
+| `src/cli.ts`, `src/mcp.ts`, `src/serve.ts`, `src/index.ts` | The ways in |
 | `vendor-archify.sh` | Fetches the pinned Archify. `vendor/` is not in git. |
-| `deploy/` | Example launcher, systemd units and notify-hub adapter |
+| `deploy/` | Example launcher and the systemd unit of the page service |

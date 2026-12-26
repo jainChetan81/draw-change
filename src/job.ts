@@ -9,7 +9,7 @@ import { type Result, toData, toHtml, toMarkdown, toMermaid } from "./render.ts"
 
 export type { Result };
 
-interface Meta { id: string; target: Target; started: number; plan: boolean; notify: boolean }
+interface Meta { id: string; target: Target; started: number; plan: boolean }
 export type State = { state: "running"; id: string; seconds: number } | { state: "done"; id: string; result: Result } | { state: "failed"; id: string; error: string };
 
 /** A failure is returned as it is for this long. After that, the same request tries again. */
@@ -108,7 +108,7 @@ export async function redraw(id: string): Promise<string> {
 }
 
 /** Start a job, or join the job that already has the same change, plan, prompt and model. */
-export async function start(o: { target: string; range?: string; plan?: string; notify?: boolean; local?: boolean }): Promise<string> {
+export async function start(o: { target: string; range?: string; plan?: string; local?: boolean }): Promise<string> {
   const target = await resolveTarget(o.target, o.range, o.local);
   const plan = o.plan?.trim() ? readPlan(o.plan.trim(), target, o.local) : undefined;
   const id = new Bun.CryptoHasher("sha256").update(JSON.stringify([target.repo, target.base, target.head, plan ?? "", PROMPT, MODEL, EFFORT])).digest("hex").slice(0, 12);
@@ -120,10 +120,12 @@ export async function start(o: { target: string; range?: string; plan?: string; 
   } else if (existsSync(dir) && Date.now() - statSync(dir).mtimeMs > START_MS) discard(dir); // a start that broke off
   mkdirSync(RUNS, { recursive: true, mode: 0o700 });
   chmodSync(STATE, 0o700);
+  // The clean-up runs here, with each new guide, so it needs no timer.
+  prune();
   // The folder is the claim on the id: of two callers at the same moment, one starts the job and the other joins it.
   try { mkdirSync(dir, { mode: 0o700 }); } catch { return id; }
   if (plan) save(join(dir, "plan.txt"), plan);
-  save(join(dir, "meta.json"), JSON.stringify({ id, target, started: Date.now(), plan: !!plan, notify: !!o.notify } satisfies Meta));
+  save(join(dir, "meta.json"), JSON.stringify({ id, target, started: Date.now(), plan: !!plan } satisfies Meta));
   // A unit of its own, so a restart of the caller (an MCP gateway, a terminal) does not stop the job.
   const job = [process.execPath, join(import.meta.dir, "cli.ts"), "job", id];
   const detach = () => {
@@ -182,20 +184,11 @@ export async function runJob(id: string): Promise<void> {
     save(join(dir, "result.json"), JSON.stringify(result));
     // Sizes and times only. Never the diff, the answer or a key.
     console.log(JSON.stringify({ id, state: "done", files: result.size.files, codeLines: result.size.codeLines, seconds: result.seconds, ...result.tokens, repaired: result.repaired, failedChecks: result.problems.length, archify: result.pictures.map((p) => (p.archify && "svg" in p.archify ? "ok" : "mermaid")) }));
-    if (meta.notify) tell(meta.target, `Reading guide: ${meta.target.repo} ${meta.target.title}`, `${result.look_first.length} places to look first, ${result.pictures.length} pictures${result.problems.length ? `, ${result.problems.length} checks failed` : ""}`, pageUrl(id));
   } catch (e) {
     const error = e instanceof UserError ? e.message : `internal error (${(e as Error).name}): ${(e as Error).message.slice(0, 200)}`;
     save(join(dir, "error"), error);
     console.log(JSON.stringify({ id, state: "failed", error }));
-    if (meta.notify) tell(meta.target, `Reading guide failed: ${meta.target.repo} ${meta.target.title}`, error, meta.target.url);
   } finally { rmSync(join(dir, "plan.txt"), { force: true }); }
-}
-
-/** Optional: DRAW_CHANGE_NOTIFY names a program of the owner. It gets the project, a summary, a body and a link as four arguments. */
-function tell(t: Target, summary: string, body: string, url?: string): void {
-  const bin = process.env.DRAW_CHANGE_NOTIFY;
-  if (!bin) return;
-  try { Bun.spawnSync([bin, t.repo.split("/").pop()!, summary.slice(0, 180), body.slice(0, 300), url ?? ""], { timeout: 10_000 }); } catch { /* a missing notifier must not fail the guide */ }
 }
 
 export const markdown = (r: Result) => toMarkdown(r, pageUrl(r.id));
@@ -207,7 +200,7 @@ export function standalone(r: Result): string {
 }
 
 /** Delete guides, pages and clones that nobody touched for KEEP_DAYS. */
-export function prune(now = Date.now()): number {
+function prune(now = Date.now()): number {
   let n = 0;
   for (const root of [RUNS, PAGES, CLONES]) {
     if (!existsSync(root)) continue;

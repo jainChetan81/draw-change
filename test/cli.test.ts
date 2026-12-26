@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../src/git.ts";
@@ -28,9 +28,14 @@ const run = async (cwd: string, ...args: string[]) => {
 
 test("command line in any folder: guide, pictures by Archify, one-file page, stored result", async () => {
   const html = join(state, "guide.html");
+  // A guide that nobody used for 40 days. The next new guide removes it; there is no timer.
+  const old = join(state, "runs/000000000000");
+  mkdirSync(old, { recursive: true });
+  utimesSync(old, new Date(Date.now() - 40 * 86_400_000), new Date(Date.now() - 40 * 86_400_000));
   const a = await run(r.dir, "guide", ".", `${r.base}..${r.head}`, "--html", html);
   expect(a.err).toBe("");
   expect(a.out).toContain("## Look here first");
+  expect(existsSync(old)).toBe(false);
   expect(a.out).toContain("```mermaid");
   expect(a.out).toContain("Page: http://127.0.0.1:8791/");
   const page = readFileSync(html, "utf8");

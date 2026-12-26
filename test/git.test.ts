@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Diff, git, kindOf, mask, readPlan, resolveTarget, sizeOf } from "../src/git.ts";
-import { pick, type Pr } from "../src/watch.ts";
 import { repo } from "./helpers.ts";
 
 test("kinds", () => {
@@ -58,14 +57,6 @@ test("targets: ranges work, options and foreign paths are refused", async () => 
   expect(await resolveTarget(r.dir, "HEAD~1")).toMatchObject({ base: r.base, head: r.head });
   for (const [t, g] of [[r.dir, "--output=/tmp/x..HEAD"], [r.dir, "nope..HEAD"], ["/etc", undefined], ["no-such-snapshot", undefined]] as const)
     expect(resolveTarget(t, g)).rejects.toThrow();
-});
-
-test("watcher: only new, open and big pull requests", () => {
-  const pr = (o: Partial<Pr>, lines = 900): Pr => ({ url: "u", createdAt: "2026-12-24T10:00:00Z", state: "OPEN", changedFiles: 1, files: { nodes: [{ path: "a.ts", additions: lines, deletions: 0 }] }, ...o });
-  const since = "2026-12-24T09:00:00Z";
-  expect(pick([pr({}), pr({}, 20), pr({ state: "MERGED" }), pr({ createdAt: since }), pr({ files: null })], since)).toHaveLength(1);
-  // The list of files stops at 100. The rest can hold the big part.
-  expect(pick([pr({ changedFiles: 101 }, 20)], since)).toHaveLength(1);
 });
 
 test("plain passwords in code are hidden from the model", () => {

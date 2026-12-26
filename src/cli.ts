@@ -8,7 +8,7 @@ const USAGE = `Reading guide and picture of a code change.
   draw-change size PATH BASE HEAD                             "big" or "small", with the counts
   draw-change show ID [--json] [--html FILE]                  a stored guide
   draw-change redraw ID                                       draw a stored guide again, without the model
-  draw-change mcp | serve | watch | job ID                    used by MCPHub, the page service, the timer and the job unit`;
+  draw-change mcp | serve | job ID                            used by an MCP client, the page service and the job unit`;
 
 // bin/draw-change starts Bun in the folder of this program and gives the folder of the caller here.
 // A job never goes there: it works with full paths and stays in the program folder.
@@ -44,7 +44,6 @@ try {
     await print(s.result);
   } else if (cmd === "redraw" && a) console.log(await (await import("./job.ts")).redraw(a));
   else if (cmd === "job" && a) { await (await import("./job.ts")).runJob(a); process.exit(0); }
-  else if (cmd === "watch") await (await import("./watch.ts")).watch();
   else if (cmd === "serve") (await import("./serve.ts")).servePages();
   else if (cmd === "mcp") await (await import("./mcp.ts")).serve();
   else { console.error(USAGE); process.exit(2); }
