@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { symlinkSync, unlinkSync } from "node:fs";
+import { mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Diff, git, kindOf, mask, resolveTarget, sizeOf } from "../src/git.ts";
+import { Diff, git, kindOf, mask, readPlan, resolveTarget, sizeOf } from "../src/git.ts";
 import { pick, type Pr } from "../src/watch.ts";
 import { repo } from "./helpers.ts";
 
@@ -58,6 +58,9 @@ test("plain passwords in code are hidden from the model", () => {
   expect(mask('const dbPassword = "hunter2hunter2";')).toBe('const dbPassword = "{{pii:hidden}}";');
   expect(mask(`{"api_key": 'abc123def456'}`)).toBe(`{"api_key": '{{pii:hidden}}'}`);
   for (const s of ['const token = readToken("x");', 'password: "too short"', "tokenKind = other"]) expect(mask(s)).toBe(s);
+  expect(mask('password = "correcthorse"')).toBe('password = "{{pii:hidden}}"');
+  expect(mask('const pw = "Tr0ub4dor&3";')).toBe('const pw = "{{pii:hidden}}";');
+  expect(mask("+DB_PASSWORD=s3cretvalue\n+PORT=8080\n export API_KEY=abcdef123")).toBe("+DB_PASSWORD={{pii:hidden}}\n+PORT=8080\n export API_KEY={{pii:hidden}}");
 });
 
 test("a private file that is renamed stays private", () => {
@@ -78,4 +81,18 @@ test("diff blocks stay with their file: links, and content that looks like a dif
   expect(d.text.get("b.ts")).toContain("foo");
   expect(d.text.get("c.ts")).toContain("2 +last");
   expect([...d.added.get("c.ts")!]).toEqual([2]);
+});
+
+test("files named as secrets are private; code named after secrets is code", () => {
+  for (const p of ["credentials.yaml", ".pgpass", ".git-credentials", "terraform/terraform.tfvars", "deploy/server.key.bak", "auth/token.txt", "config/password.txt", "aws/credentials", "k8s/app-secrets.yaml", "id_ed25519.pub"])
+    expect([p, kindOf(p)]).toEqual([p, "private"]);
+  for (const p of ["src/credentials.ts", "lib/token_store.py", "docs/secrets.md", "src/tokenizer.rs", "config/secrets.yaml.example"]) expect([p, kindOf(p)]).not.toEqual([p, "private"]);
+});
+
+test("a plan file outside the allowed folders is refused for the tool and read for the command line", () => {
+  const r = repo({ "a.ts": "1\n" }, { "a.ts": "2\n" });
+  const out = join(mkdtempSync(join(realpathSync("/var/tmp"), "draw-plan-")), "plan.md");
+  writeFileSync(out, "the plan");
+  expect(() => readPlan(out, r)).toThrow("not in the change");
+  expect(readPlan(out, r, true)).toBe("the plan");
 });

@@ -70,6 +70,7 @@ export async function ask(messages: Msg[], usage: Usage): Promise<{ guide: Guide
     // The cache mark makes the repair call read the diff from the cache.
     messages: messages.map((m, i) => ({ role: m.role, content: [{ type: "text", text: m.content, ...(i === 0 ? { cache_control: { type: "ephemeral" } } : {}) }] })),
   });
+  const key = token(); // before the loop: a missing key is the caller's error, not a gateway failure
   let last = "", wrong = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await Bun.sleep(5000);
@@ -78,7 +79,7 @@ export async function ask(messages: Msg[], usage: Usage): Promise<{ guide: Guide
       res = await fetch(`${gateway()}/messages`, {
         method: "POST", body: request(wrong), signal: AbortSignal.timeout(MODEL_TIMEOUT_MS), timeout: false,
         // Gateways read the key from either header. The Anthropic API takes only x-api-key.
-        headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "x-api-key": token(), ...(gateway().includes("api.anthropic.com") ? {} : { authorization: `Bearer ${token()}` }) },
+        headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "x-api-key": key, ...(gateway().includes("api.anthropic.com") ? {} : { authorization: `Bearer ${key}` }) },
       } as RequestInit);
       text = await res.text();
     } catch (e) { last = `no answer from the gateway (${(e as Error).name})`; continue; }

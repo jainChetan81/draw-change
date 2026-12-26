@@ -8,7 +8,8 @@ export class UserError extends Error {}
 
 export function git(dir: string, ...args: string[]): string { return gitEnv(dir, {}, ...args); }
 function gitEnv(dir: string, env: Record<string, string>, ...args: string[]): string {
-  const p = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotepath=off", ...args], {
+  // A repository that someone else made must not start programs through its own settings: no file monitor, no hooks, no pager.
+  const p = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", ...args], {
     stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env },
   });
   if (p.exitCode !== 0) throw new UserError(`git ${args[0]} failed: ${p.stderr.toString().trim().slice(0, 300)}`);
@@ -31,10 +32,11 @@ export interface Target extends Range { repo: string; title: string; url?: strin
 const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|uv\.lock|poetry\.lock|go\.sum|Package\.resolved|Gemfile\.lock|composer\.lock)$/;
 const GENERATED = /(^|\/)(dist|build|vendor|node_modules|generated|__generated__|__snapshots__)\/|\.(snap|map|min\.js|min\.css)$|(^|\/)drizzle\/meta\/|(^|\/)[^/]*[.-]?generated\.[^/]+$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|pdf|woff2?|ttf|otf|zip|gz|mp[34]|mov|wasm|sqlite|db)$/i;
-const PRIVATE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|ed25519|ecdsa)|\.netrc|\.npmrc|credentials(\.json)?|secrets?\.(json|ya?ml|toml|env))$/i;
+const PRIVATE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx|tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|kubeconfig|[^/]*credentials?[^/]*|[^/]*secrets?\.[^/]*|(tokens?|passwords?|passwd)(\.(txt|json|ya?ml|toml|env|csv))?)$/i;
 
 export function kindOf(path: string, binary = false): Kind {
-  if (PRIVATE.test(path) && !/\.(example|sample|template)$/.test(path)) return "private";
+  // Source code that is named after secrets (credentials.ts) is code. Data files with such names are private.
+  if (PRIVATE.test(path) && !/\.(example|sample|template|dist)$/.test(path) && !/(credential|secret|token|password)[^/]*\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|rb|php|cs|c|cc|cpp|h|md|mdx)$/i.test(path)) return "private";
   if (binary || BINARY.test(path)) return "binary";
   if (LOCK.test(path) || GENERATED.test(path)) return "generated";
   if (/(^|\/)(tests?|__tests__|e2e|spec|fixtures|[^/]*Tests)\/|\.(test|spec)\.[^/]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/.test(path)) return "test";
@@ -155,8 +157,10 @@ export class Diff {
 }
 export const STATUS = { A: "new file", M: "existing file", D: "deleted file", R: "renamed file" } as const;
 /** Quoted values of password-like names. The gateway hides known secret formats; this covers plain passwords. */
-const ASSIGNED = /((?:pass(?:word|wd|phrase)?|secret|token|api_?key|private_?key|credential)\w*["']?\s*(?::|=|=>)\s*["'`])(?=[^"'`\s]*\d)([^"'`\s]{8,})(?=["'`])/gi;
-export const mask = (s: string) => s.replace(ASSIGNED, "$1{{pii:hidden}}");
+// Best effort: a quoted value of 8 or more characters after a name that tells of a secret, and KEY=value lines of environment files.
+const ASSIGNED = /((?:pass(?:word|wd|phrase)?|pwd|\bpw|secret|token|api_?key|private_?key|credential|auth_?key)\w*["']?\s*(?::|=|=>)\s*["'`])([^"'`\s]{8,})(?=["'`])/gi;
+const ENV_LINE = /^([+\- ]?\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]*=)(?!\{\{)[^\s"'`]{6,}$/gm;
+export const mask = (s: string) => s.replace(ASSIGNED, "$1{{pii:hidden}}").replace(ENV_LINE, "$1{{pii:hidden}}");
 export const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
 // ---- targets -------------------------------------------------------------
@@ -210,6 +214,7 @@ export async function resolveTarget(target: string, range?: string, local = fals
   const path = resolve(target.replace(/^~(?=\/|$)/, HOME));
   if (!existsSync(path)) throw new UserError(`'${target}' is not a pull request, a snapshot name or a path on this host`);
   const real = realpathSync(path);
+  try { git(real, "rev-parse", "--git-dir"); } catch { throw new UserError(`'${target}' is not a git repository`); }
   if (!local && !ROOTS.some((r) => existsSync(r) && `${real}/`.startsWith(`${realpathSync(r)}/`))) throw new UserError("the path is outside the allowed folders (DRAW_CHANGE_ROOTS)");
   const dots = /^(.+?)\.\.\.?(.+)$/.exec(range ?? "");
   const three = range?.includes("...");
@@ -248,14 +253,14 @@ const subjects = (r: Range) => git(r.dir, "log", "--no-merges", "--format=%s", "
 const subject = (r: Range) => { const s = subjects(r).split("\n").filter((x) => x !== "review-snapshot"); return s.length > 1 ? `${s.length} commits: ${s[0]}` : (s[0] || "uncommitted work"); };
 export { subjects };
 
-/** Plan text: inline, a path in the repository at head, or a Markdown or text file in the home folder of this host. */
-export function readPlan(plan: string, r: Range): string {
+/** Plan text: inline, a path in the repository at head, or a Markdown or text file in the allowed folders (DRAW_CHANGE_ROOTS) of this host. */
+export function readPlan(plan: string, r: Range, local = false): string {
   if (plan.length > 400 || plan.includes("\n")) return plan;
   if (/\.(md|txt)$/i.test(plan)) {
     const abs = resolve(plan.replace(/^~(?=\/)/, HOME));
-    if (/^[~/]/.test(plan) && existsSync(abs) && realpathSync(abs).startsWith(`${realpathSync(HOME)}/`)) return readFileSync(abs, "utf8");
+    if (/^[~/]/.test(plan) && existsSync(abs) && (local || ROOTS.some((root) => existsSync(root) && realpathSync(abs).startsWith(`${realpathSync(root)}/`)))) return readFileSync(abs, "utf8");
     try { return git(r.dir, "cat-file", "blob", `${r.head}:${plan}`); } catch { /* fall through */ }
-    throw new UserError(`plan '${plan}' is not in the change and not a .md or .txt file in the home folder of this host; send its text instead`);
+    throw new UserError(`plan '${plan}' is not in the change and not a .md or .txt file in the allowed folders of this host; send its text instead`);
   }
   return plan;
 }

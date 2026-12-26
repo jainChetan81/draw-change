@@ -58,8 +58,11 @@ test("work that is not committed is in the guide, and the repository stays as it
   expect([git(r.dir, "status", "--porcelain"), git(r.dir, "rev-parse", "HEAD"), git(r.dir, "for-each-ref")]).toEqual(before);
 }, 60_000);
 
-test("errors are plain: no key, and not a repository", async () => {
-  const p = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), "guide", state], { env: { PATH: process.env.PATH!, HOME: state, DRAW_CHANGE_STATE: state, DRAW_CHANGE_RUNNER: "process" }, stderr: "pipe" });
-  expect(p.exitCode).toBe(1);
-  expect(p.stderr.toString()).toStartWith("draw-change: ");
+test("errors are plain: no key, and not a repository", () => {
+  const cli = (cwd: string, ...args: string[]) => {
+    const p = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...args], { cwd, env: { PATH: process.env.PATH!, HOME: state, DRAW_CHANGE_STATE: join(state, "nokey"), DRAW_CHANGE_RUNNER: "process" }, stderr: "pipe" });
+    return [p.exitCode, p.stderr.toString().trim()];
+  };
+  expect(cli(state, "guide")).toEqual([1, "draw-change: '.' is not a git repository"]);
+  expect(cli(r.dir, "guide", ".", `${r.base}..${r.head}`)).toEqual([1, "draw-change: no model key: set DRAW_CHANGE_KEY, DRAW_CHANGE_KEY_COMMAND or ANTHROPIC_API_KEY"]);
 });

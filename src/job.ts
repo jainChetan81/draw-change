@@ -92,7 +92,7 @@ export async function redraw(id: string): Promise<string> {
 /** Start a job, or join the job that already has the same change, plan, prompt and model. */
 export async function start(o: { target: string; range?: string; plan?: string; notify?: boolean; local?: boolean }): Promise<string> {
   const target = await resolveTarget(o.target, o.range, o.local);
-  const plan = o.plan?.trim() ? readPlan(o.plan.trim(), target) : undefined;
+  const plan = o.plan?.trim() ? readPlan(o.plan.trim(), target, o.local) : undefined;
   const id = new Bun.CryptoHasher("sha256").update(JSON.stringify([target.repo, target.base, target.head, plan ?? "", PROMPT, MODEL, EFFORT])).digest("hex").slice(0, 12);
   const dir = join(RUNS, id);
   if (existsSync(join(dir, "meta.json"))) { const s = read(id); if (s.state !== "failed" || Date.now() - statSync(join(dir, "meta.json")).mtimeMs < RETRY_MS) return id; }
@@ -101,7 +101,7 @@ export async function start(o: { target: string; range?: string; plan?: string; 
   chmodSync(STATE, 0o700);
   if (plan) save(join(dir, "plan.txt"), plan);
   save(join(dir, "meta.json"), JSON.stringify({ id, target, started: Date.now(), plan: !!plan, notify: !!o.notify } satisfies Meta));
-  // A unit of its own, so a restart of MCPHub does not stop the job.
+  // A unit of its own, so a restart of the caller (an MCP gateway, a terminal) does not stop the job.
   const job = [process.execPath, join(import.meta.dir, "cli.ts"), "job", id];
   if (!SYSTEMD) {
     const child = Bun.spawn(["nice", "-n", "10", ...job], { detached: true, stdin: "ignore", stdout: Bun.file(join(dir, "log")), stderr: "ignore" });
@@ -109,7 +109,7 @@ export async function start(o: { target: string; range?: string; plan?: string; 
     child.unref();
     return id;
   }
-  const env = Object.entries(process.env).filter(([k]) => k.startsWith("DRAW_CHANGE_") || k === "ANTHROPIC_API_KEY" || k === "PATH").map(([k, v]) => `--setenv=${k}=${v}`);
+  const env = Object.entries(process.env).filter(([k]) => k.startsWith("DRAW_CHANGE_") || k === "ANTHROPIC_API_KEY" || k === "PATH").map(([k]) => `--setenv=${k}`); // the name alone: systemd-run copies the value, and no value is in a command line
   const p = Bun.spawnSync(["systemd-run", "--user", "--quiet", "--collect", `--unit=${unit(id)}`, "-p", "MemoryMax=1G", "-p", "Nice=10", "-p", "RuntimeMaxSec=1500", ...env,
     ...job], { stderr: "pipe" });
   if (p.exitCode !== 0 && !active(id)) { save(join(dir, "error"), "the job could not start"); }

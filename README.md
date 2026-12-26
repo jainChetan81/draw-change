@@ -70,7 +70,7 @@ The command prints Markdown. It changes no file, branch or index of the reposito
 }
 ```
 
-The tool reads only paths below `DRAW_CHANGE_ROOTS`. An agent sends a path, a pull request or a snapshot name, never a diff.
+The tool reads only repositories and plan files below `DRAW_CHANGE_ROOTS`. An agent sends a path, a pull request or a snapshot name, never a diff.
 
 ### 3. Pages for a team or for other machines
 
@@ -152,7 +152,9 @@ The checks do not prove that an arrow label is true.
 ## Privacy
 
 - The diff goes to the model endpoint and nowhere else. Nothing is posted to a pull request or a chat.
-- `.env`, key and credential files are never sent. Quoted passwords in other files are masked.
+- Files that are named as secrets are never sent: `.env`, keys, credentials, `*.tfvars`, `.pgpass` and similar names. The list is `PRIVATE` in `src/git.ts`.
+- In other files, quoted passwords and `KEY=value` lines with secret names are masked. This is best effort: a secret under an ordinary name in an ordinary file reaches the model endpoint. Put a redacting gateway in front for more.
+- The command line trusts a repository as git does: `git add` for the snapshot runs the clean filters of that repository. The MCP tool makes no snapshot and runs no filter, hook or file monitor.
 - Logs hold sizes, times and error names. They never hold the diff, the answer or a key.
 - Archify runs in a process of its own with no token, no `gh` and a temporary home folder.
 
